@@ -14,11 +14,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -155,6 +165,8 @@ fun SanteScreen(vm: AppViewModel) {
             if (recents.isNotEmpty()) {
                 item {
                     Carte("Détail") {
+                        EnteteDetail()
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         recents.reversed().take(14).forEach { j ->
                             LigneJour(j)
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -168,21 +180,64 @@ fun SanteScreen(vm: AppViewModel) {
 }
 
 @Composable
+private fun EnteteDetail() {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Spacer(Modifier.weight(0.9f))
+        EnteteColonne(Icons.Outlined.DirectionsWalk, "Pas", 1.1f)
+        EnteteColonne(Icons.Outlined.Bedtime, "Sommeil", 1.1f)
+        EnteteColonne(Icons.Outlined.FavoriteBorder, "FC", 0.8f)
+        EnteteColonne(Icons.Outlined.Straighten, "km", 1.0f)
+    }
+}
+
+@Composable
+private fun RowScope.EnteteColonne(icone: androidx.compose.ui.graphics.vector.ImageVector, libelle: String, poids: Float) {
+    Column(
+        Modifier.weight(poids),
+        horizontalAlignment = Alignment.End
+    ) {
+        Icon(
+            icone,
+            contentDescription = libelle,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            libelle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun LigneJour(j: Jour) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 7.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(ResultatParser.afficherDate(j.date).take(5), style = MaterialTheme.typography.bodyMedium)
         Text(
-            listOfNotNull(
-                j.pas?.let { "$it pas" },
-                j.sommeilMin?.let { "${it / 60}h${"%02d".format(it % 60)}" },
-                j.fcRepos?.let { "FC $it" },
-                j.distanceM?.let { "${ResultatParser.afficher(it / 1000)} km" }
-            ).joinToString(" · ").ifBlank { "—" },
+            ResultatParser.afficherDate(j.date).take(5),
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+            modifier = Modifier.weight(0.9f)
         )
+        Valeur(j.pas?.toString(), 1.1f)
+        Valeur(j.sommeilMin?.let { "${it / 60}h${"%02d".format(it % 60)}" }, 1.1f)
+        Valeur(j.fcRepos?.toString(), 0.8f)
+        Valeur(j.distanceM?.let { ResultatParser.afficher(it / 1000) }, 1.0f)
     }
+}
+
+@Composable
+private fun RowScope.Valeur(texte: String?, poids: Float) {
+    Text(
+        texte ?: "—",
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.End,
+        modifier = Modifier.weight(poids)
+    )
 }
