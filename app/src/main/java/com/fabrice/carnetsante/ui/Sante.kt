@@ -19,6 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.RowScope
@@ -50,6 +54,11 @@ fun SanteScreen(vm: AppViewModel) {
     val demander = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { vm.verifierHealthConnect() }
+
+    var inventaire by remember { mutableStateOf<HealthSync.Inventaire?>(null) }
+    LaunchedEffect(vm.hcAccordees) {
+        if (vm.hcAccordees) inventaire = HealthSync.inventaire(ctx)
+    }
 
     val recents = jours.take(30).sortedBy { it.date }
     val pasMoyens = recents.mapNotNull { it.pas }.takeIf { it.isNotEmpty() }?.average()?.toInt()
@@ -93,6 +102,41 @@ fun SanteScreen(vm: AppViewModel) {
                             modifier = Modifier.weight(1f),
                             enabled = vm.hcAccordees && !vm.occupe
                         ) { Text(if (vm.occupe) "Synchro…" else "Synchroniser") }
+                    }
+                }
+            }
+
+            item {
+                inventaire?.let { inv ->
+                    Carte("Ce que Garmin envoie (30 jours)") {
+                        inv.lignes.forEach { (type, n) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(type, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (n == 0) "aucun" else "$n",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (n == 0) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        val manquePas = inv.nombre("Pas") == 0
+                        val manqueSommeil = inv.nombre("Sommeil") == 0
+                        if (manquePas || manqueSommeil) {
+                            Text(
+                                buildString {
+                                    append("Garmin n'envoie pas ")
+                                    append(listOfNotNull(
+                                        "les pas".takeIf { manquePas },
+                                        "le sommeil".takeIf { manqueSommeil }
+                                    ).joinToString(" ni "))
+                                    append(" à Health Connect. À vérifier dans Garmin Connect : Paramètres > Santé Connect, puis rouvrir l'app pour resynchroniser.")
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             }

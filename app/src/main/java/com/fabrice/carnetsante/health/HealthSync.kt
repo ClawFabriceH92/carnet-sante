@@ -2,6 +2,7 @@ package com.fabrice.carnetsante.health
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.DistanceRecord
@@ -13,18 +14,24 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.fabrice.carnetsante.data.Jour
 import java.time.Instant
 import java.time.LocalDate
+import java.time.Period
 import java.time.ZoneId
 import java.util.SortedMap
 import kotlin.reflect.KClass
 
 /**
  * Lecture des données Garmin via Health Connect (sens unique Garmin -> Health Connect).
- * Tout est agrégé par jour et stocké localement ; aucune donnée ne sort du téléphone.
+ *
+ * Les totaux quotidiens passent par l'API d'agrégation de Health Connect (regroupée
+ * par jour) : c'est elle qui recompose correctement des séries quand le fournisseur
+ * écrit des enregistrements cumulatifs ou par tranches. La lecture brute, elle, ne
+ * servait qu'à additionner des morceaux et laissait des journées vides.
  */
 object HealthSync {
 
@@ -49,13 +56,39 @@ object HealthSync {
 
     data class Resultat(val jours: List<Jour>, val message: String)
 
+    /** Nombre d'enregistrements réellement présents dans Health Connect, par type. */
+    data class Inventaire(val lignes: List<Pair<String, Int>>) {
+        fun nombre(type: String): Int = lignes.firstOrNull { it.first == type }?.second ?: 0
+    }
+
+    suspend fun inventaire(context: Context, joursRetour: Long = 30): Inventaire {
+        if (!disponible(context)) return Inventaire(emptyList())
+        val client = HealthConnectClient.getOrCreate(context)
+        val zone = ZoneId.systemDefault()
+        val filtre = TimeRangeFilter.between(
+            LocalDate.now().minusDays(joursRetour).atStartOfDay(zone).toInstant(),
+            LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+        )
+        val lignes = listOf(
+            "Pas" to client.compter(StepsRecord::class, filtre),
+            "Sommeil" to client.compter(SleepSessionRecord::class, filtre),
+            "Fréquence cardiaque" to client.compter(HeartRateRecord::class, filtre),
+            "FC de repos" to client.compter(RestingHeartRateRecord::class, filtre),
+            "Distance" to client.compter(DistanceRecord::class, filtre),
+            "Calories" to client.compter(TotalCaloriesBurnedRecord::class, filtre),
+            "Étages" to client.compter(FloorsClimbedRecord::class, filtre),
+            "Poids" to client.compter(WeightRecord::class, filtre),
+            "Masse grasse" to client.compter(BodyFatRecord::class, filtre)
+        )
+        return Inventaire(lignes)
+    }
+
     suspend fun synchroniser(context: Context, joursRetour: Long = 30): Resultat {
         if (!disponible(context)) {
             return Resultat(emptyList(), "Health Connect n'est pas installé sur ce téléphone.")
         }
         val client = HealthConnectClient.getOrCreate(context)
-        val accordees = accordees(context)
-        if (!accordees.containsAll(permissions)) {
+        if (!accordees(context).containsAll(permissions)) {
             return Resultat(emptyList(), "Autorisations Health Connect incomplètes.")
         }
 
@@ -63,47 +96,53 @@ object HealthSync {
         val fin = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
         val debut = LocalDate.now().minusDays(joursRetour).atStartOfDay(zone).toInstant()
         val filtre = TimeRangeFilter.between(debut, fin)
-
         val parJour = sortedMapOf<String, MutableJour>()
 
-        for (r in client.charger<StepsRecord> { j -> ReadRecordsRequest(StepsRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
-            parJour.jour(r.startTime).pas = (parJour.jour(r.startTime).pas ?: 0) + r.count.toInt()
+        // Totaux quotidiens calculés par Health Connect lui-même.
+        client.agreger(StepsRecord.COUNT_TOTAL, filtre).forEach { (jour, v) ->
+            parJour.jour(jour).pas = v.toInt()
         }
-        for (r in client.charger<DistanceRecord> { j -> ReadRecordsRequest(DistanceRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
-            parJour.jour(r.startTime).distanceM = (parJour.jour(r.startTime).distanceM ?: 0.0) + r.distance.inMeters
+        client.agreger(DistanceRecord.DISTANCE_TOTAL, filtre).forEach { (jour, v) ->
+            parJour.jour(jour).distanceM = v
         }
-        for (r in client.charger<TotalCaloriesBurnedRecord> { j -> ReadRecordsRequest(TotalCaloriesBurnedRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
-            parJour.jour(r.startTime).calories = (parJour.jour(r.startTime).calories ?: 0.0) + r.energy.inKilocalories
+        client.agreger(TotalCaloriesBurnedRecord.ENERGY_TOTAL, filtre).forEach { (jour, v) ->
+            parJour.jour(jour).calories = v
         }
-        for (r in client.charger<FloorsClimbedRecord> { j -> ReadRecordsRequest(FloorsClimbedRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
-            parJour.jour(r.startTime).etages = (parJour.jour(r.startTime).etages ?: 0) + r.floors.toInt()
+        client.agreger(FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL, filtre).forEach { (jour, v) ->
+            parJour.jour(jour).etages = v.toInt()
+        }
+        // Sommeil : la durée agrégée est en millisecondes.
+        client.agreger(SleepSessionRecord.SLEEP_DURATION_TOTAL, filtre).forEach { (jour, v) ->
+            parJour.jour(jour).sommeilMin = (v / 60_000.0).toInt()
         }
 
-        // FC de repos : la valeur fournie par Garmin quand elle existe, sinon le
-        // minimum des mesures de la journée.
+        // FC de repos fournie par Garmin, sinon minimum des mesures du jour.
         var reposFournie = false
-        for (r in client.charger<RestingHeartRateRecord> { j -> ReadRecordsRequest(RestingHeartRateRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
+        for (r in client.charger<RestingHeartRateRecord> { j ->
+            ReadRecordsRequest(RestingHeartRateRecord::class, filtre, pageSize = 1000, pageToken = j)
+        }) {
             reposFournie = true
             parJour.jour(r.time).fcRepos = r.beatsPerMinute.toInt()
         }
-        for (r in client.charger<HeartRateRecord> { j -> ReadRecordsRequest(HeartRateRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
-            for (echantillon in r.samples) {
-                val j = parJour.jour(echantillon.time)
-                val bpm = echantillon.beatsPerMinute.toInt()
-                if (!reposFournie) j.fcRepos = if (j.fcRepos == null) bpm else minOf(j.fcRepos!!, bpm)
+        if (!reposFournie) {
+            for (r in client.charger<HeartRateRecord> { j ->
+                ReadRecordsRequest(HeartRateRecord::class, filtre, pageSize = 1000, pageToken = j)
+            }) {
+                for (echantillon in r.samples) {
+                    val j = parJour.jour(echantillon.time)
+                    val bpm = echantillon.beatsPerMinute.toInt()
+                    j.fcRepos = if (j.fcRepos == null) bpm else minOf(j.fcRepos!!, bpm)
+                }
             }
         }
-
-        for (r in client.charger<SleepSessionRecord> { j -> ReadRecordsRequest(SleepSessionRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
-            val minutes = java.time.Duration.between(r.startTime, r.endTime).toMinutes().toInt()
-            // Une nuit est rattachée au jour du réveil.
-            val j = parJour.jour(r.endTime)
-            j.sommeilMin = (j.sommeilMin ?: 0) + minutes
-        }
-        for (r in client.charger<WeightRecord> { j -> ReadRecordsRequest(WeightRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
+        for (r in client.charger<WeightRecord> { j ->
+            ReadRecordsRequest(WeightRecord::class, filtre, pageSize = 1000, pageToken = j)
+        }) {
             parJour.jour(r.time).poidsKg = r.weight.inKilograms
         }
-        for (r in client.charger<BodyFatRecord> { j -> ReadRecordsRequest(BodyFatRecord::class, filtre, pageSize = 1000, pageToken = j) }) {
+        for (r in client.charger<BodyFatRecord> { j ->
+            ReadRecordsRequest(BodyFatRecord::class, filtre, pageSize = 1000, pageToken = j)
+        }) {
             parJour.jour(r.time).masseGrasse = r.percentage.value
         }
 
@@ -120,18 +159,57 @@ object HealthSync {
                 etages = j.etages
             )
         }
-        return if (jours.isEmpty()) {
-            Resultat(emptyList(), "Aucune donnée Garmin sur la période. Vérifie que Garmin Connect synchronise bien vers Health Connect.")
-        } else {
-            val complets = jours.count { it.pas != null && it.sommeilMin != null }
-            Resultat(jours, "${jours.size} jour(s) récupérés, dont $complets avec pas et sommeil.")
+        if (jours.isEmpty()) {
+            return Resultat(
+                emptyList(),
+                "Aucune donnée sur la période. Vérifie dans Garmin Connect : Paramètres > Santé Connect, et que la montre a synchronisé."
+            )
         }
+        val sansPas = jours.count { it.pas == null }
+        val sansSommeil = jours.count { it.sommeilMin == null }
+        val note = buildString {
+            append("${jours.size} jour(s) récupérés")
+            if (sansPas == jours.size) append(" · aucun pas fourni par Garmin")
+            if (sansSommeil == jours.size) append(" · aucun sommeil fourni par Garmin")
+        }
+        return Resultat(jours, note)
     }
 
-    /**
-     * Lit TOUTES les pages : Garmin écrit les pas par tranches et une seule page
-     * de 1 000 laissait les journées récentes vides.
-     */
+    /** Agrégation par jour ; renvoie la date locale et la valeur. */
+    private suspend fun HealthConnectClient.agreger(
+        metrique: AggregateMetric<*>,
+        filtre: TimeRangeFilter
+    ): Map<String, Double> {
+        val reponse = runCatching {
+            aggregateGroupByPeriod(
+                AggregateGroupByPeriodRequest(
+                    metrics = setOf(metrique),
+                    timeRangeFilter = filtre,
+                    timeRangeSlicer = Period.ofDays(1)
+                )
+            )
+        }.getOrNull() ?: return emptyMap()
+        val sortie = mutableMapOf<String, Double>()
+        for (groupe in reponse) {
+            val valeur = groupe.result[metrique] ?: continue
+            val jour = groupe.startTime.atZone(ZoneId.systemDefault()).toLocalDate().toString()
+            sortie[jour] = when (valeur) {
+                is Long -> valeur.toDouble()
+                is Double -> valeur
+                is java.time.Duration -> valeur.toMillis().toDouble()
+                else -> (valeur as? Number)?.toDouble() ?: continue
+            }
+        }
+        return sortie
+    }
+
+    private suspend fun <T : Record> HealthConnectClient.compter(
+        type: KClass<T>,
+        filtre: TimeRangeFilter
+    ): Int = charger<T> { jeton ->
+        ReadRecordsRequest(type, filtre, pageSize = 1000, pageToken = jeton)
+    }.size
+
     private suspend fun <T : Record> HealthConnectClient.charger(
         requete: (String?) -> ReadRecordsRequest<T>
     ): List<T> {
@@ -163,4 +241,7 @@ object HealthSync {
 
     private fun SortedMap<String, MutableJour>.jour(instant: Instant): MutableJour =
         getOrPut(instant.localDate()) { MutableJour() }
+
+    private fun SortedMap<String, MutableJour>.jour(date: String): MutableJour =
+        getOrPut(date) { MutableJour() }
 }
