@@ -245,6 +245,11 @@ fun SanteScreen(vm: AppViewModel) {
                             LigneJour(j)
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         }
+                        Text(
+                            "Pas et sommeil : totaux de la journée. FC : fréquence cardiaque de repos. km : distance parcourue dans la journée.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

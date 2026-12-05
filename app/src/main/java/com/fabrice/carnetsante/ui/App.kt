@@ -129,9 +129,11 @@ private fun SuiviScreen(vm: AppViewModel) {
     // se répondent immédiatement d'un onglet à l'autre.
     val vmCephalees: com.fabrice.carnetsante.cephalees.ui.CriseViewModel = viewModel()
     Column(Modifier.fillMaxSize()) {
-        androidx.compose.material3.TabRow(
+        androidx.compose.material3.ScrollableTabRow(
             selectedTabIndex = sousOnglet,
-            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            edgePadding = 8.dp,
+            divider = {}
         ) {
             androidx.compose.material3.Tab(
                 selected = sousOnglet == 0,
@@ -148,11 +150,16 @@ private fun SuiviScreen(vm: AppViewModel) {
                 onClick = { sousOnglet = 2 },
                 text = { Text("Addictions") }
             )
+            androidx.compose.material3.Tab(
+                selected = sousOnglet == 3,
+                onClick = { sousOnglet = 3 },
+                text = { Text("Vaccins") }
+            )
         }
         when (sousOnglet) {
             0 -> Box(Modifier.padding(top = 4.dp)) { DentaireScreen(vm) }
             1 -> RacineCephalees(vmCephalees)
-            else -> {
+            2 -> {
                 val addictions by vmCephalees.addictions.collectAsStateWithLifecycle()
                 val rechutes by vmCephalees.rechutes.collectAsStateWithLifecycle()
                 com.fabrice.carnetsante.cephalees.ui.EcranAddictions(
@@ -161,6 +168,7 @@ private fun SuiviScreen(vm: AppViewModel) {
                     rechutes = rechutes
                 )
             }
+            else -> VaccinsScreen(vm)
         }
     }
 }

@@ -45,6 +45,7 @@ import com.fabrice.carnetsante.security.Lock
 import com.fabrice.carnetsante.update.AutoUpdater
 import com.fabrice.carnetsante.update.UpdateManager
 import com.fabrice.carnetsante.util.Prefs
+import java.time.LocalDate
 import com.fabrice.carnetsante.pdf.ResultatParser
 import androidx.compose.material3.FilterChip
 
@@ -56,6 +57,9 @@ fun ReglagesScreen(vm: AppViewModel) {
         mutableStateOf(Prefs.poidsObjectif(ctx)?.let { ResultatParser.afficher(it) } ?: "")
     }
     var groupe by remember { mutableStateOf(Prefs.groupeSanguin(ctx)) }
+    var naissance by remember {
+        mutableStateOf(Prefs.anneeNaissance(ctx).takeIf { it > 1900 }?.toString() ?: "")
+    }
     var dialoguePin by remember { mutableStateOf(false) }
     var biométrie by remember { mutableStateOf(Lock.biometrieActive(ctx)) }
     val etatMaj by UpdateManager.state.collectAsStateWithLifecycle()
@@ -116,6 +120,17 @@ fun ReglagesScreen(vm: AppViewModel) {
                 },
                 label = { Text("Objectif de poids (kg, facultatif)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = naissance,
+                onValueChange = { v ->
+                    naissance = v.filter { it.isDigit() }.take(4)
+                    naissance.toIntOrNull()?.let { if (it in 1900..LocalDate.now().year) Prefs.definirAnneeNaissance(ctx, it) }
+                },
+                label = { Text("Année de naissance (pour les rappels par âge)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -210,6 +210,15 @@ object Repo {
             )
         }
         racine.put("dents", actes)
+
+        val vaccins = JSONArray()
+        for (v in dao.vaccinsOnce()) {
+            vaccins.put(
+                JSONObject().put("code", v.code).put("nom", v.nom).put("date", v.date)
+                    .put("rappelPrevu", v.rappelPrevu ?: JSONObject.NULL).put("note", v.note)
+            )
+        }
+        racine.put("vaccins", vaccins)
         return racine.toString(2)
     }
 
@@ -310,6 +319,20 @@ object Repo {
                     )
                 )
             }
+            val dejaVaccins = dao.vaccinsOnce().map { "${it.code}|${it.date}" }.toSet()
+            val vaccins = racine.optJSONArray("vaccins") ?: JSONArray()
+            for (i in 0 until vaccins.length()) {
+                val v = vaccins.getJSONObject(i)
+                if ("${v.optString("code")}|${v.optString("date")}" in dejaVaccins) continue
+                dao.insererVaccin(
+                    VaccinActe(
+                        code = v.optString("code"), nom = v.optString("nom"), date = v.optString("date"),
+                        rappelPrevu = if (v.isNull("rappelPrevu")) null else v.optString("rappelPrevu"),
+                        note = v.optString("note")
+                    )
+                )
+            }
+
             ResultatImport(true, "$importes prélèvement(s), $analyses analyse(s) importés.", null, analyses)
         }
 }

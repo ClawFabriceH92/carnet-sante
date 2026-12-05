@@ -28,6 +28,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val prelevements = dao.prelevements().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val jours = dao.jours().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val vaccins = dao.vaccins().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val actes = dao.actes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     var message by mutableStateOf<String?>(null)
@@ -114,6 +115,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dao.upsertJours(listOf((existant ?: Jour(date = date)).copy(poidsKg = kg, synchroLe = System.currentTimeMillis())))
             message = "Pesée enregistrée : ${String.format("%.1f", kg).replace('.', ',')} kg"
         }
+    }
+
+    fun ajouterVaccin(code: String, nom: String, date: String, rappel: String?, note: String) {
+        viewModelScope.launch {
+            dao.insererVaccin(
+                com.fabrice.carnetsante.data.VaccinActe(
+                    code = code, nom = nom, date = date, rappelPrevu = rappel, note = note
+                )
+            )
+            message = "Vaccin enregistré : $nom"
+        }
+    }
+
+    fun supprimerVaccin(id: Long) {
+        viewModelScope.launch { dao.supprimerVaccin(id) }
     }
 
     fun ajouterActe(dent: String, type: String, date: String, note: String, prochain: String?) {

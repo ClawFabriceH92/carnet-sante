@@ -51,6 +51,18 @@ interface Dao {
     @Query("SELECT * FROM quotidien WHERE date = :date")
     suspend fun jourParDate(date: String): Jour?
 
+    @Query("SELECT * FROM vaccins ORDER BY date DESC")
+    fun vaccins(): Flow<List<VaccinActe>>
+
+    @Query("SELECT * FROM vaccins ORDER BY date")
+    suspend fun vaccinsOnce(): List<VaccinActe>
+
+    @Insert
+    suspend fun insererVaccin(v: VaccinActe)
+
+    @Query("DELETE FROM vaccins WHERE id = :id")
+    suspend fun supprimerVaccin(id: Long)
+
     @Query("SELECT * FROM dents ORDER BY date")
     suspend fun actesOnce(): List<ActeDentaire>
 
