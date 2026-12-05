@@ -1,0 +1,276 @@
+package com.fabrice.carnetsante.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fabrice.carnetsante.BuildConfig
+import com.fabrice.carnetsante.security.Lock
+import com.fabrice.carnetsante.update.AutoUpdater
+import com.fabrice.carnetsante.update.UpdateManager
+import com.fabrice.carnetsante.util.Prefs
+
+@Composable
+fun ReglagesScreen(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    var taille by remember { mutableStateOf(Prefs.taille(ctx).takeIf { it > 0 }?.toString() ?: "") }
+    var dialoguePin by remember { mutableStateOf(false) }
+    var biométrie by remember { mutableStateOf(Lock.biometrieActive(ctx)) }
+    val etatMaj by UpdateManager.state.collectAsStateWithLifecycle()
+
+    val choisirImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importerArchive(uri)
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Réglages", style = MaterialTheme.typography.displaySmall)
+        Text(
+            "Tout reste sur ce téléphone",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Carte("Profil") {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = taille,
+                    onValueChange = { v ->
+                        taille = v.filter { it.isDigit() }.take(3)
+                        taille.toIntOrNull()?.let { if (it in 100..250) Prefs.definirTaille(ctx, it) }
+                    },
+                    label = { Text("Taille (cm)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text(
+                "Sert au calcul de l'IMC avec le poids lu depuis Garmin.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Carte("Sécurité") {
+            val pinActif = Lock.pinDefini(ctx)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (pinActif) "Code PIN activé" else "Aucun code", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (pinActif) "L'app se reverrouille en arrière-plan."
+                        else "Protège l'accès aux données de santé.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (pinActif) {
+                    TextButton(onClick = {
+                        Lock.supprimerPin(ctx)
+                        biométrie = false
+                        dialoguePin = false
+                    }) { Text("Retirer") }
+                } else {
+                    Button(onClick = { dialoguePin = true }) { Text("Définir") }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Déverrouillage par empreinte", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Utilise l'empreinte du téléphone à la place du code.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = biométrie,
+                    enabled = Lock.pinDefini(ctx),
+                    onCheckedChange = {
+                        biométrie = it
+                        Lock.reglerBiometrie(ctx, it)
+                    }
+                )
+            }
+        }
+
+        Carte("Données") {
+            Button(
+                onClick = { vm.exporterArchive { f -> partager(ctx, f, "application/zip", "Sauvegarde Carnet Santé") } },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !vm.occupe
+            ) { Text("Exporter la sauvegarde (ZIP)") }
+            Text(
+                "Contient la base (JSON), les PDF d'origine et un CSV des analyses.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FilledTonalButton(
+                onClick = { vm.exporterCsv { f -> partager(ctx, f, "text/csv", "Analyses CSV") } },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Exporter le CSV pour le médecin") }
+            OutlinedButton(
+                onClick = { choisirImport.launch(arrayOf("application/zip", "application/json", "*/*")) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Importer une sauvegarde") }
+            Text(
+                "L'import ajoute ce qui manque sans écraser l'existant.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Carte("Mise à jour") {
+            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+            when (val e = etatMaj) {
+                is UpdateManager.State.Available -> Text(
+                    "Version ${e.version} disponible.",
+                    color = MaterialTheme.colorScheme.primary
+                )
+                is UpdateManager.State.Downloading -> Text("Téléchargement… ${(e.progress * 100).toInt()} %")
+                is UpdateManager.State.ReadyToInstall -> Text(
+                    "Version ${e.version} prête.",
+                    color = MaterialTheme.colorScheme.primary
+                )
+                is UpdateManager.State.UpToDate -> Text(
+                    "À jour.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                is UpdateManager.State.Failed -> Text(
+                    "Vérification impossible : ${e.detail ?: "réseau"}",
+                    color = MaterialTheme.colorScheme.error
+                )
+                else -> Text(
+                    "Mise à jour automatique depuis GitHub.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(
+                    onClick = { UpdateManager.checkNow(ctx) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Vérifier") }
+                when (val e = etatMaj) {
+                    is UpdateManager.State.Available -> Button(
+                        onClick = { UpdateManager.download(ctx) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Télécharger") }
+                    is UpdateManager.State.ReadyToInstall -> Button(
+                        onClick = { AutoUpdater.install(ctx, e.file) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Installer") }
+                    else -> {}
+                }
+            }
+        }
+
+        Carte("À propos") {
+            Text(
+                "Carnet Santé 1.0 · données de santé conservées sur l'appareil, aucun compte, aucun envoi. " +
+                    "Les repères affichés ne constituent pas un diagnostic : seul un médecin interprète un résultat.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+
+    if (dialoguePin) {
+        DialoguePin(
+            onFermer = { dialoguePin = false },
+            onValider = { pin ->
+                Lock.definirPin(ctx, pin)
+                dialoguePin = false
+            }
+        )
+    }
+
+    LaunchedEffect(Unit) { vm.verifierHealthConnect() }
+}
+
+@Composable
+private fun DialoguePin(onFermer: () -> Unit, onValider: (String) -> Unit) {
+    var premier by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    var erreur by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onFermer,
+        title = { Text("Code PIN") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = premier,
+                    onValueChange = { premier = it.filter { c -> c.isDigit() }.take(6) },
+                    label = { Text("Code (4 à 6 chiffres)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = second,
+                    onValueChange = { second = it.filter { c -> c.isDigit() }.take(6) },
+                    label = { Text("Confirmer le code") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true
+                )
+                if (erreur != null) {
+                    Text(erreur!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    !Lock.pinValide(premier) -> erreur = "4 à 6 chiffres attendus."
+                    premier != second -> erreur = "Les deux codes diffèrent."
+                    else -> onValider(premier)
+                }
+            }) { Text("Activer") }
+        },
+        dismissButton = { TextButton(onClick = onFermer) { Text("Annuler") } }
+    )
+}

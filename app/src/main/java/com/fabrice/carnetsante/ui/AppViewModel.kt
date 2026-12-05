@@ -1,0 +1,131 @@
+package com.fabrice.carnetsante.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fabrice.carnetsante.data.ActeDentaire
+import com.fabrice.carnetsante.data.AppDb
+import com.fabrice.carnetsante.data.Dao
+import com.fabrice.carnetsante.data.Jour
+import com.fabrice.carnetsante.data.Repo
+import com.fabrice.carnetsante.data.Tendance
+import com.fabrice.carnetsante.data.Tendances
+import com.fabrice.carnetsante.health.HealthSync
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    val dao: Dao = AppDb.get(app).dao()
+
+    val prelevements = dao.prelevements().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val jours = dao.jours().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val actes = dao.actes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    var message by mutableStateOf<String?>(null)
+    var occupe by mutableStateOf(false)
+        private set
+    var tendances by mutableStateOf<List<Tendance>>(emptyList())
+        private set
+    var hcAccordees by mutableStateOf(false)
+        private set
+    var hcDisponible by mutableStateOf(false)
+        private set
+
+    private val _jourSelectionne = MutableStateFlow<String?>(null)
+    val jourSelectionne: StateFlow<String?> = _jourSelectionne
+
+    fun rafraichirTendances() {
+        viewModelScope.launch { tendances = Tendances.calculer(dao) }
+    }
+
+    fun verifierHealthConnect() {
+        val ctx = getApplication<Application>()
+        hcDisponible = HealthSync.disponible(ctx)
+        viewModelScope.launch {
+            hcAccordees = hcDisponible && HealthSync.accordees(ctx).containsAll(HealthSync.permissions)
+        }
+    }
+
+    fun importerPdf(uri: Uri) {
+        occupe = true
+        viewModelScope.launch {
+            val r = Repo.importerPdf(getApplication(), dao, uri)
+            message = r.message
+            occupe = false
+            rafraichirTendances()
+        }
+    }
+
+    fun importerArchive(uri: Uri) {
+        occupe = true
+        viewModelScope.launch {
+            val r = Repo.importerArchive(getApplication(), dao, uri)
+            message = r.message
+            occupe = false
+            rafraichirTendances()
+        }
+    }
+
+    fun synchroniserGarmin() {
+        occupe = true
+        viewModelScope.launch {
+            val r = HealthSync.synchroniser(getApplication())
+            if (r.jours.isNotEmpty()) dao.upsertJours(r.jours)
+            message = r.message
+            occupe = false
+            verifierHealthConnect()
+        }
+    }
+
+    fun exporterArchive(onFichier: (File) -> Unit) {
+        occupe = true
+        viewModelScope.launch {
+            val f = Repo.exporterArchive(getApplication(), dao)
+            occupe = false
+            onFichier(f)
+        }
+    }
+
+    fun exporterCsv(onFichier: (File) -> Unit) {
+        viewModelScope.launch {
+            val texte = Repo.exporterCsv(dao)
+            val f = File(getApplication<Application>().cacheDir, "analyses-${java.time.LocalDate.now()}.csv")
+            f.writeText(texte)
+            onFichier(f)
+        }
+    }
+
+    fun ajouterActe(dent: String, type: String, date: String, note: String, prochain: String?) {
+        viewModelScope.launch {
+            dao.insererActe(ActeDentaire(dent = dent, type = type, date = date, note = note, prochainControle = prochain))
+        }
+    }
+
+    fun supprimerActe(id: Long) {
+        viewModelScope.launch { dao.supprimerActe(id) }
+    }
+
+    fun supprimerPrelevement(id: Long) {
+        viewModelScope.launch {
+            dao.supprimerResultats(id)
+            dao.supprimerPrelevement(id)
+            rafraichirTendances()
+        }
+    }
+
+    fun oublierMessage() { message = null }
+
+    init {
+        rafraichirTendances()
+        verifierHealthConnect()
+    }
+}

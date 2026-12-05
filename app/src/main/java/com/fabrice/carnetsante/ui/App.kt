@@ -1,0 +1,116 @@
+package com.fabrice.carnetsante.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MedicalServices
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fabrice.carnetsante.security.Lock
+import com.fabrice.carnetsante.update.UpdateManager
+import com.fabrice.carnetsante.util.Prefs
+
+@Composable
+fun Racine() {
+    val contexte = LocalContext.current
+    var deverrouille by rememberSaveable { mutableStateOf(!Lock.pinDefini(contexte)) }
+    val proprietaire = LocalLifecycleOwner.current
+
+    // Verrouillage automatique dès que l'app passe en arrière-plan.
+    DisposableEffect(proprietaire) {
+        val observateur = LifecycleEventObserver { _, evenement ->
+            if (evenement == Lifecycle.Event.ON_STOP && Lock.pinDefini(contexte)) {
+                deverrouille = false
+            }
+        }
+        proprietaire.lifecycle.addObserver(observateur)
+        onDispose { proprietaire.lifecycle.removeObserver(observateur) }
+    }
+
+    if (!deverrouille) {
+        Verrou(onDeverrouille = { deverrouille = true })
+    } else {
+        CarnetNav()
+    }
+}
+
+private data class Onglet(val titre: String, val icone: ImageVector)
+
+@Composable
+private fun CarnetNav() {
+    val vm: AppViewModel = viewModel()
+    val contexte = LocalContext.current
+    var onglet by rememberSaveable { mutableIntStateOf(0) }
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(vm.message) {
+        vm.message?.let {
+            snackbar.showSnackbar(it)
+            vm.oublierMessage()
+        }
+    }
+
+    // Vérification de mise à jour au lancement (au plus une fois par heure).
+    LaunchedEffect(Unit) {
+        UpdateManager.checkAtLaunch(contexte, Prefs.versionIgnoree(contexte))
+    }
+
+    val onglets = listOf(
+        Onglet("Accueil", Icons.Outlined.Home),
+        Onglet("Analyses", Icons.Outlined.Science),
+        Onglet("Santé", Icons.Outlined.MonitorHeart),
+        Onglet("Dentaire", Icons.Outlined.MedicalServices),
+        Onglet("Réglages", Icons.Outlined.Settings)
+    )
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                onglets.forEachIndexed { i, o ->
+                    NavigationBarItem(
+                        selected = onglet == i,
+                        onClick = { onglet = i },
+                        icon = { Icon(o.icone, o.titre) },
+                        label = { Text(o.titre) }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            when (onglet) {
+                0 -> AccueilScreen(vm) { onglet = it }
+                1 -> AnalysesScreen(vm)
+                2 -> SanteScreen(vm)
+                3 -> DentaireScreen(vm)
+                else -> ReglagesScreen(vm)
+            }
+        }
+    }
+}

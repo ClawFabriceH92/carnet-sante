@@ -1,0 +1,179 @@
+package com.fabrice.carnetsante.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fabrice.carnetsante.data.Imc
+import com.fabrice.carnetsante.data.Jour
+import com.fabrice.carnetsante.data.PointMesure
+import com.fabrice.carnetsante.health.HealthSync
+import com.fabrice.carnetsante.pdf.ResultatParser
+import com.fabrice.carnetsante.util.Prefs
+import java.time.LocalDate
+
+@Composable
+fun SanteScreen(vm: AppViewModel) {
+    val jours by vm.jours.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+
+    val demander = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract()
+    ) { vm.verifierHealthConnect() }
+
+    val recents = jours.take(30).sortedBy { it.date }
+    val pasMoyens = recents.mapNotNull { it.pas }.takeIf { it.isNotEmpty() }?.average()?.toInt()
+    val sommeilMoyen = recents.mapNotNull { it.sommeilMin }.takeIf { it.isNotEmpty() }?.average()?.toInt()
+    val poids = recents.mapNotNull { it.poidsKg }.lastOrNull()
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Text("Santé", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 18.dp))
+        Text(
+            "Garmin via Health Connect · lecture seule",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(14.dp))
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Carte("Health Connect") {
+                    val etat = when {
+                        !vm.hcDisponible -> "Health Connect non installé sur ce téléphone."
+                        vm.hcAccordees -> "Autorisations accordées."
+                        else -> "Autorisations à accorder pour lire les données Garmin."
+                    }
+                    Text(etat, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Garmin Connect doit avoir l'option « Health Connect » activée (Garmin Connect > Paramètres > Santé Connect).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!vm.hcAccordees) {
+                            Button(
+                                onClick = { demander.launch(HealthSync.permissions) },
+                                modifier = Modifier.weight(1f),
+                                enabled = vm.hcDisponible
+                            ) { Text("Autoriser") }
+                        }
+                        FilledTonalButton(
+                            onClick = { vm.synchroniserGarmin() },
+                            modifier = Modifier.weight(1f),
+                            enabled = vm.hcAccordees && !vm.occupe
+                        ) { Text(if (vm.occupe) "Synchro…" else "Synchroniser") }
+                    }
+                }
+            }
+
+            item {
+                val taille = Prefs.taille(ctx)
+                val poidsRecent = recents.mapNotNull { it.poidsKg }.lastOrNull()
+                val imc = Imc.calculer(poidsRecent, if (taille > 0) taille else null)
+                Carte("Indice de masse corporelle") {
+                    if (imc == null) {
+                        Text(
+                            if (taille == 0) "Renseigne ta taille dans Réglages et synchronise ton poids Garmin."
+                            else "Pas de poids récent. Synchronise Health Connect.",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    } else {
+                        val q = Imc.qualifier(imc)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Statistique(
+                                ResultatParser.afficher(imc),
+                                "IMC (kg/m²)",
+                                teinte = when (q.teinte) {
+                                    Imc.TEINTE_ALERTE -> MaterialTheme.colorScheme.error
+                                    Imc.TEINTE_ATTENTION -> MaterialTheme.colorScheme.secondary
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                            )
+                            Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                                Text(q.categorie, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${ResultatParser.afficher(poidsRecent!!)} kg · $taille cm",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Text(
+                            "Repères OMS. Ne tient pas compte de la masse musculaire.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                Carte("30 derniers jours") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Statistique(pasMoyens?.toString() ?: "—", "pas / jour")
+                        Statistique(
+                            sommeilMoyen?.let { "${it / 60}h${"%02d".format(it % 60)}" } ?: "—",
+                            "sommeil moyen"
+                        )
+                        Statistique(poids?.let { ResultatParser.afficher(it) } ?: "—", "poids (kg)")
+                    }
+                    if (recents.size >= 2) {
+                        Courbe(recents.map { PointMesure(it.date, (it.pas ?: 0).toDouble(), null, null) })
+                    }
+                }
+            }
+
+            if (recents.isNotEmpty()) {
+                item {
+                    Carte("Détail") {
+                        recents.reversed().take(14).forEach { j ->
+                            LigneJour(j)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun LigneJour(j: Jour) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(ResultatParser.afficherDate(j.date).take(5), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            listOfNotNull(
+                j.pas?.let { "$it pas" },
+                j.sommeilMin?.let { "${it / 60}h${"%02d".format(it % 60)}" },
+                j.fcRepos?.let { "FC $it" }
+            ).joinToString(" · ").ifBlank { "—" },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
