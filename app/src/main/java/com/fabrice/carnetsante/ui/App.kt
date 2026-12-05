@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -124,6 +125,9 @@ private fun CarnetNav() {
 @Composable
 private fun SuiviScreen(vm: AppViewModel) {
     var sousOnglet by rememberSaveable { mutableIntStateOf(0) }
+    // Le même ViewModel sert Maux de tête et Addictions : création et rechutes
+    // se répondent immédiatement d'un onglet à l'autre.
+    val vmCephalees: com.fabrice.carnetsante.cephalees.ui.CriseViewModel = viewModel()
     Column(Modifier.fillMaxSize()) {
         androidx.compose.material3.TabRow(
             selectedTabIndex = sousOnglet,
@@ -139,11 +143,24 @@ private fun SuiviScreen(vm: AppViewModel) {
                 onClick = { sousOnglet = 1 },
                 text = { Text("Maux de tête") }
             )
+            androidx.compose.material3.Tab(
+                selected = sousOnglet == 2,
+                onClick = { sousOnglet = 2 },
+                text = { Text("Addictions") }
+            )
         }
-        if (sousOnglet == 0) {
-            Box(Modifier.padding(top = 4.dp)) { DentaireScreen(vm) }
-        } else {
-            RacineCephalees()
+        when (sousOnglet) {
+            0 -> Box(Modifier.padding(top = 4.dp)) { DentaireScreen(vm) }
+            1 -> RacineCephalees(vmCephalees)
+            else -> {
+                val addictions by vmCephalees.addictions.collectAsStateWithLifecycle()
+                val rechutes by vmCephalees.rechutes.collectAsStateWithLifecycle()
+                com.fabrice.carnetsante.cephalees.ui.EcranAddictions(
+                    vm = vmCephalees,
+                    addictions = addictions,
+                    rechutes = rechutes
+                )
+            }
         }
     }
 }

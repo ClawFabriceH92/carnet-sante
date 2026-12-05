@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fabrice.carnetsante.cephalees.export.ExportManager
 
-private val SOUS_ONGLETS = listOf("Saisir", "Historique", "Stats", "Addictions", "Export")
+private val SOUS_ONGLETS = listOf("Saisir", "Historique", "Stats", "Export")
 
 /**
  * Suivi des maux de tête, repris de l'app « Suivi des maux de tête » v1.2.0 et
@@ -33,8 +33,6 @@ private val SOUS_ONGLETS = listOf("Saisir", "Historique", "Stats", "Addictions",
 fun RacineCephalees(vm: CriseViewModel = viewModel()) {
     val crises by vm.crises.collectAsState()
     val enCours by vm.enCours.collectAsState()
-    val addictions by vm.addictions.collectAsState()
-    val rechutes by vm.rechutes.collectAsState()
     var onglet by remember { mutableIntStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
     val contexte = LocalContext.current
@@ -94,7 +92,6 @@ fun RacineCephalees(vm: CriseViewModel = viewModel()) {
                         }
                     )
                     2 -> EcranStats(crises)
-                    3 -> EcranAddictions(vm = vm, addictions = addictions, rechutes = rechutes)
                     else -> EcranExport(vm, crises)
                 }
             }

@@ -215,7 +215,10 @@ fun ReglagesScreen(vm: AppViewModel) {
                         modifier = Modifier.weight(1f)
                     ) { Text("Télécharger") }
                     is UpdateManager.State.ReadyToInstall -> Button(
-                        onClick = { AutoUpdater.install(ctx, e.file) },
+                        onClick = {
+                            AutoUpdater.install(ctx, e.file)
+                            vm.message = "Écran d'installation ouvert. Si rien ne s'affiche, autorise « Installer des applis inconnues » pour Carnet Santé."
+                        },
                         modifier = Modifier.weight(1f)
                     ) { Text("Installer") }
                     else -> {}

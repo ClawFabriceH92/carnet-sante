@@ -137,7 +137,7 @@ object UpdateManager {
 
     /** The APK already on disk for [version], if it is a real one. */
     private fun fichierValide(context: Context, version: String): File? {
-        val fichier = File(File(context.filesDir, DIR), "notes-de-frais-v$version.apk")
+        val fichier = File(File(context.filesDir, DIR), "carnet-sante-v$version.apk")
         if (!fichier.exists() || fichier.length() == 0L) return null
         val entete = ByteArray(2)
         runCatching { fichier.inputStream().use { it.read(entete) } }.getOrNull()
@@ -164,7 +164,7 @@ object UpdateManager {
         withContext(Dispatchers.IO) {
             val dir = File(context.filesDir, DIR).apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "notes-de-frais-v$version.apk")
+            val target = File(dir, "carnet-sante-v$version.apk")
 
             val request = Request.Builder().url(url).get().build()
             http.newCall(request).execute().use { response ->
