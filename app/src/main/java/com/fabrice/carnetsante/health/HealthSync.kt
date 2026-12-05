@@ -75,7 +75,7 @@ object HealthSync {
         fun nombre(type: String): Int = lignes.firstOrNull { it.first == type }?.second ?: 0
     }
 
-    suspend fun inventaire(context: Context, joursRetour: Long = 30): Inventaire {
+    suspend fun inventaire(context: Context, joursRetour: Long = 30): Inventaire = runCatching {
         if (!disponible(context)) return Inventaire(emptyList())
         val client = HealthConnectClient.getOrCreate(context)
         val zone = ZoneId.systemDefault()
@@ -83,19 +83,22 @@ object HealthSync {
             LocalDate.now().minusDays(joursRetour).atStartOfDay(zone).toInstant(),
             LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
         )
+        suspend fun compterSure(type: KClass<out Record>): Int =
+            runCatching { client.compter(type, filtre) }.getOrDefault(0)
+
         val lignes = listOf(
-            "Pas" to client.compter(StepsRecord::class, filtre),
-            "Sommeil" to client.compter(SleepSessionRecord::class, filtre),
-            "Fréquence cardiaque" to client.compter(HeartRateRecord::class, filtre),
-            "FC de repos" to client.compter(RestingHeartRateRecord::class, filtre),
-            "Distance" to client.compter(DistanceRecord::class, filtre),
-            "Calories" to client.compter(TotalCaloriesBurnedRecord::class, filtre),
-            "Étages" to client.compter(FloorsClimbedRecord::class, filtre),
-            "Poids" to client.compter(WeightRecord::class, filtre),
-            "Masse grasse" to client.compter(BodyFatRecord::class, filtre)
+            "Pas" to compterSure(StepsRecord::class),
+            "Sommeil" to compterSure(SleepSessionRecord::class),
+            "Fréquence cardiaque" to compterSure(HeartRateRecord::class),
+            "FC de repos" to compterSure(RestingHeartRateRecord::class),
+            "Distance" to compterSure(DistanceRecord::class),
+            "Calories" to compterSure(TotalCaloriesBurnedRecord::class),
+            "Étages" to compterSure(FloorsClimbedRecord::class),
+            "Poids" to compterSure(WeightRecord::class),
+            "Masse grasse" to compterSure(BodyFatRecord::class)
         )
-        return Inventaire(lignes)
-    }
+        Inventaire(lignes)
+    }.getOrDefault(Inventaire(emptyList()))
 
     suspend fun synchroniser(context: Context, joursRetour: Long = 30): Resultat {
         if (!disponible(context)) {
@@ -218,12 +221,24 @@ object HealthSync {
         return sortie
     }
 
-    private suspend fun <T : Record> HealthConnectClient.compter(
-        type: KClass<T>,
+    private suspend fun HealthConnectClient.compter(
+        type: KClass<out Record>,
         filtre: TimeRangeFilter
-    ): Int = charger<T> { jeton ->
-        ReadRecordsRequest(type, filtre, pageSize = 1000, pageToken = jeton)
-    }.size
+    ): Int = runCatching {
+        var total = 0
+        var jeton: String? = null
+        var pages = 0
+        do {
+            @Suppress("UNCHECKED_CAST")
+            val reponse = readRecords(
+                ReadRecordsRequest(type as KClass<Record>, filtre, pageSize = 1000, pageToken = jeton)
+            )
+            total += reponse.records.size
+            jeton = reponse.pageToken
+            pages++
+        } while (jeton != null && pages < 80)
+        total
+    }.getOrDefault(0)
 
     private suspend fun <T : Record> HealthConnectClient.charger(
         requete: (String?) -> ReadRecordsRequest<T>

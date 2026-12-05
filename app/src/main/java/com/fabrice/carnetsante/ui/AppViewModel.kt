@@ -58,7 +58,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importerPdf(uri: Uri) {
         occupe = true
         viewModelScope.launch {
-            val r = Repo.importerPdf(getApplication(), dao, uri)
+            val r = runCatching { Repo.importerPdf(getApplication(), dao, uri) }
+                .getOrElse { Repo.ResultatImport(false, "Import impossible : ${it.javaClass.simpleName}") }
             message = r.message
             occupe = false
             rafraichirTendances()
@@ -68,7 +69,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importerArchive(uri: Uri) {
         occupe = true
         viewModelScope.launch {
-            val r = Repo.importerArchive(getApplication(), dao, uri)
+            val r = runCatching { Repo.importerArchive(getApplication(), dao, uri) }
+                .getOrElse { Repo.ResultatImport(false, "Import impossible : ${it.javaClass.simpleName}") }
             message = r.message
             occupe = false
             rafraichirTendances()
@@ -78,7 +80,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun synchroniserGarmin() {
         occupe = true
         viewModelScope.launch {
-            val r = HealthSync.synchroniser(getApplication())
+            val r = runCatching { HealthSync.synchroniser(getApplication()) }
+                .getOrElse { HealthSync.Resultat(emptyList(), "Synchronisation impossible : ${it.javaClass.simpleName}") }
             if (r.jours.isNotEmpty()) dao.upsertJours(r.jours)
             message = r.message
             occupe = false

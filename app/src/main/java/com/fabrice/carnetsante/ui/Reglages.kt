@@ -261,6 +261,22 @@ fun ReglagesScreen(vm: AppViewModel) {
             }
         }
 
+        Carte("Rapport de plantage") {
+            val fichier = java.io.File(ctx.filesDir, "dernier-plantage.txt")
+            Text(
+                if (fichier.exists()) "Un plantage a été enregistré sur ce téléphone."
+                else "Aucun plantage enregistré.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (fichier.exists()) {
+                OutlinedButton(
+                    onClick = { partager(ctx, fichier, "text/plain", "Rapport de plantage Carnet Santé") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Envoyer le rapport") }
+            }
+        }
+
         Carte("À propos") {
             Text(
                 "Carnet Santé ${BuildConfig.VERSION_NAME} · données de santé conservées sur l'appareil, aucun compte, aucun envoi. " +

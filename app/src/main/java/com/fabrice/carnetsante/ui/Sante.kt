@@ -70,7 +70,9 @@ fun SanteScreen(vm: AppViewModel) {
 
     var inventaire by remember { mutableStateOf<HealthSync.Inventaire?>(null) }
     LaunchedEffect(vm.hcAccordees) {
-        if (vm.hcAccordees) inventaire = HealthSync.inventaire(ctx)
+        inventaire = runCatching {
+            if (vm.hcAccordees) HealthSync.inventaire(ctx) else null
+        }.getOrNull()
     }
 
     val recents = jours.take(30).sortedBy { it.date }

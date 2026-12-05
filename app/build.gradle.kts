@@ -16,8 +16,8 @@ android {
         applicationId = "com.fabrice.carnetsante"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.3.0"
+        versionCode = 11
+        versionName = "1.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Le téléphone de Fabrice est en arm64 ; on garde armv7 pour un vieil appareil.

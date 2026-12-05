@@ -59,11 +59,15 @@ object PdfText {
                     val max = minOf(rendu.pageCount, 10)
                     for (i in 0 until max) {
                         rendu.openPage(i).use { page ->
-                            val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                            if (page.width <= 0 || page.height <= 0) return@use
+                            val bmp = runCatching {
+                                Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                            }.getOrNull() ?: return@use
                             bmp.eraseColor(Color.WHITE)
                             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             val image = InputImage.fromBitmap(bmp, 0)
-                            texte.append(recognizer.process(image).await().text).append('\n')
+                            runCatching { recognizer.process(image).await().text }
+                                .getOrNull()?.let { texte.append(it).append('\n') }
                             bmp.recycle()
                         }
                     }
