@@ -11,6 +11,7 @@
 | Périmètre v1 | Tout : PDF + Garmin + dentaire + IMC + export/import | Livré en 1.0.0 |
 | Sécurité | PIN 4 à 6 chiffres + empreinte facultative | PBKDF2-HMAC-SHA256, 120 000 itérations, sel aléatoire ; verrouillage à la mise en arrière-plan |
 | Export/import | ZIP (donnees.json + pdfs/ + analyses.csv) et CSV médecin | Import additif, dédoublonné par empreinte SHA-256 |
+| Maux de tête | Module de l'app « Suivi des maux de tête » v1.2.0 fusionné | Base séparée `maux-de-tete.db`, écrans Saisir/Historique/Stats/Addictions/Export sous l'onglet Suivi ; restauration JSON pour reprendre les données de l'ancienne app |
 | Mise à jour | Mécanisme repris de Notes de frais | release `latest` + `version.json`, téléchargement Wi-Fi, installation via FileProvider |
 
 ## Données Garmin lues (Health Connect)

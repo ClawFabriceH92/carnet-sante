@@ -16,8 +16,8 @@ android {
         applicationId = "com.fabrice.carnetsante"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Le téléphone de Fabrice est en arm64 ; on garde armv7 pour un vieil appareil.
@@ -84,6 +84,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // Variante servie par Google Play Services : le modèle OCR se télécharge à la

@@ -1,6 +1,9 @@
 package com.fabrice.carnetsante.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
@@ -31,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fabrice.carnetsante.cephalees.ui.RacineCephalees
 import com.fabrice.carnetsante.security.Lock
 import com.fabrice.carnetsante.update.UpdateManager
 import com.fabrice.carnetsante.util.Prefs
@@ -84,7 +88,7 @@ private fun CarnetNav() {
         Onglet("Accueil", Icons.Outlined.Home),
         Onglet("Analyses", Icons.Outlined.Science),
         Onglet("Santé", Icons.Outlined.MonitorHeart),
-        Onglet("Dentaire", Icons.Outlined.MedicalServices),
+        Onglet("Suivi", Icons.Outlined.MedicalServices),
         Onglet("Réglages", Icons.Outlined.Settings)
     )
 
@@ -108,9 +112,38 @@ private fun CarnetNav() {
                 0 -> AccueilScreen(vm) { onglet = it }
                 1 -> AnalysesScreen(vm)
                 2 -> SanteScreen(vm)
-                3 -> DentaireScreen(vm)
+                3 -> SuiviScreen(vm)
                 else -> ReglagesScreen(vm)
             }
+        }
+    }
+}
+
+
+/** Onglet Suivi : deux sous-onglets, le dentaire et les maux de tête. */
+@Composable
+private fun SuiviScreen(vm: AppViewModel) {
+    var sousOnglet by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.material3.TabRow(
+            selectedTabIndex = sousOnglet,
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background
+        ) {
+            androidx.compose.material3.Tab(
+                selected = sousOnglet == 0,
+                onClick = { sousOnglet = 0 },
+                text = { Text("Dentaire") }
+            )
+            androidx.compose.material3.Tab(
+                selected = sousOnglet == 1,
+                onClick = { sousOnglet = 1 },
+                text = { Text("Maux de tête") }
+            )
+        }
+        if (sousOnglet == 0) {
+            Box(Modifier.padding(top = 4.dp)) { DentaireScreen(vm) }
+        } else {
+            RacineCephalees()
         }
     }
 }

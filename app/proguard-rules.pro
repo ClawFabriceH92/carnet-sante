@@ -8,3 +8,6 @@
 # Room génère du code référencé par nom.
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 -dontwarn org.bouncycastle.**
+# WorkManager instancie les Worker par réflexion à partir de la classe enregistrée.
+-keep class * extends androidx.work.ListenableWorker { <init>(...); }
+-keep class com.fabrice.carnetsante.cephalees.sync.** { *; }
