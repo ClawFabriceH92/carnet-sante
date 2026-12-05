@@ -144,6 +144,14 @@ fun SanteScreen(vm: AppViewModel) {
                 }
             }
 
+            if (recents.size >= 2 && recents.any { it.sommeilMin != null }) {
+                item {
+                    Carte("Sommeil (minutes)") {
+                        Courbe(recents.map { PointMesure(it.date, (it.sommeilMin ?: 0).toDouble(), null, null) })
+                    }
+                }
+            }
+
             if (recents.isNotEmpty()) {
                 item {
                     Carte("Détail") {
@@ -170,7 +178,8 @@ private fun LigneJour(j: Jour) {
             listOfNotNull(
                 j.pas?.let { "$it pas" },
                 j.sommeilMin?.let { "${it / 60}h${"%02d".format(it % 60)}" },
-                j.fcRepos?.let { "FC $it" }
+                j.fcRepos?.let { "FC $it" },
+                j.distanceM?.let { "${ResultatParser.afficher(it / 1000)} km" }
             ).joinToString(" · ").ifBlank { "—" },
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
