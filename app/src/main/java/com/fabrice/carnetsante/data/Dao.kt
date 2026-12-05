@@ -48,6 +48,9 @@ interface Dao {
     @Query("SELECT * FROM quotidien ORDER BY date")
     suspend fun joursOnce(): List<Jour>
 
+    @Query("SELECT * FROM quotidien WHERE date = :date")
+    suspend fun jourParDate(date: String): Jour?
+
     @Query("SELECT * FROM dents ORDER BY date")
     suspend fun actesOnce(): List<ActeDentaire>
 

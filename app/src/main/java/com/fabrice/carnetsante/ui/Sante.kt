@@ -13,6 +13,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +40,8 @@ import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
@@ -53,7 +61,12 @@ fun SanteScreen(vm: AppViewModel) {
 
     val demander = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
-    ) { vm.verifierHealthConnect() }
+    ) {
+        vm.verifierHealthConnect()
+        if (!vm.hcAccordees) {
+            vm.message = "Health Connect n'a rien accordé. Ouvre Health Connect > Applications > Carnet Santé pour autoriser à la main."
+        }
+    }
 
     var inventaire by remember { mutableStateOf<HealthSync.Inventaire?>(null) }
     LaunchedEffect(vm.hcAccordees) {
@@ -103,6 +116,17 @@ fun SanteScreen(vm: AppViewModel) {
                             enabled = vm.hcAccordees && !vm.occupe
                         ) { Text(if (vm.occupe) "Synchro…" else "Synchroniser") }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val i = Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { ctx.startActivity(i) }
+                                    .onFailure { openHealthConnect(ctx) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Ouvrir Health Connect") }
+                    }
                 }
             }
 
@@ -139,6 +163,10 @@ fun SanteScreen(vm: AppViewModel) {
                         }
                     }
                 }
+            }
+
+            item {
+                CartePoids(vm, recents)
             }
 
             item {
@@ -283,5 +311,133 @@ private fun RowScope.Valeur(texte: String?, poids: Float) {
         fontWeight = FontWeight.Medium,
         textAlign = TextAlign.End,
         modifier = Modifier.weight(poids)
+    )
+}
+
+
+/** Repli : ouvrir l'écran de contrôle des permissions dans Health Connect. */
+private fun openHealthConnect(ctx: android.content.Context) {
+    val intentions = listOf(
+        android.content.Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"),
+        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:com.google.android.apps.healthdata")),
+        android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+    )
+    for (i in intentions) {
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { ctx.startActivity(i) }.isSuccess) return
+    }
+}
+
+
+/** Poids : dernière pesée, variation, courbe et saisie manuelle. */
+@Composable
+private fun CartePoids(vm: AppViewModel, recents: List<Jour>) {
+    val ctx = LocalContext.current
+    var saisie by remember { mutableStateOf(false) }
+    val pesées = recents.mapNotNull { j -> j.poidsKg?.let { it to j.date } }
+    val derniere = pesées.lastOrNull()
+    val objectif = Prefs.poidsObjectif(ctx)
+    val debut = pesées.firstOrNull()
+    val variation = if (derniere != null && debut != null && derniere.second != debut.second) {
+        derniere.first - debut.first
+    } else null
+
+    Carte("Poids") {
+        if (derniere == null) {
+            Text("Aucune pesée enregistrée.", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Ajoute une pesée à la main, ou synchronise Health Connect si tu as une balance connectée.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Statistique(
+                    "${ResultatParser.afficher(derniere.first)} kg",
+                    "le ${ResultatParser.afficherDate(derniere.second)}"
+                )
+                if (variation != null) {
+                    val signe = if (variation > 0) "+" else ""
+                    Statistique(
+                        "$signe${ResultatParser.afficher(variation)} kg",
+                        "sur 30 jours",
+                        teinte = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            if (objectif != null) {
+                val reste = derniere.first - objectif
+                Text(
+                    if (reste > 0) "Objectif ${ResultatParser.afficher(objectif)} kg : ${ResultatParser.afficher(reste)} kg à perdre"
+                    else if (reste < 0) "Objectif ${ResultatParser.afficher(objectif)} kg : ${ResultatParser.afficher(-reste)} kg à reprendre"
+                    else "Objectif atteint",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (pesées.size >= 2) {
+                Courbe(pesées.map { PointMesure(it.second, it.first, null, null) })
+            }
+        }
+        FilledTonalButton(onClick = { saisie = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Ajouter une pesée")
+        }
+    }
+
+    if (saisie) {
+        DialoguePesee(
+            onFermer = { saisie = false },
+            onValider = { date, kg ->
+                vm.enregistrerPoids(date, kg)
+                saisie = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun DialoguePesee(onFermer: () -> Unit, onValider: (String, Double) -> Unit) {
+    var poids by remember { mutableStateOf("") }
+    var date by remember {
+        mutableStateOf(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+    }
+    var erreur by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onFermer,
+        title = { Text("Nouvelle pesée") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = poids,
+                    onValueChange = { v -> poids = v.filter { it.isDigit() || it == ',' || it == '.' } },
+                    label = { Text("Poids (kg)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = date,
+                    onValueChange = { date = it },
+                    label = { Text("Date (jj/mm/aaaa)") },
+                    singleLine = true
+                )
+                if (erreur != null) {
+                    Text(erreur!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val kg = poids.replace(',', '.').toDoubleOrNull()
+                val jour = ResultatParser.versIso(date)
+                when {
+                    kg == null || kg !in 20.0..300.0 -> erreur = "Poids entre 20 et 300 kg attendu."
+                    jour == null -> erreur = "Date au format jj/mm/aaaa."
+                    else -> onValider(jour, kg)
+                }
+            }) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(onClick = onFermer) { Text("Annuler") } }
     )
 }

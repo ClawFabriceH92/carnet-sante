@@ -51,7 +51,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         hcDisponible = HealthSync.disponible(ctx)
         viewModelScope.launch {
-            hcAccordees = hcDisponible && HealthSync.accordees(ctx).containsAll(HealthSync.permissions)
+            hcAccordees = hcDisponible && HealthSync.suffisant(HealthSync.accordees(ctx))
         }
     }
 
@@ -101,6 +101,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val f = File(getApplication<Application>().cacheDir, "analyses-${java.time.LocalDate.now()}.csv")
             f.writeText(texte)
             onFichier(f)
+        }
+    }
+
+    /** Pesée manuelle : on complète la journée existante sans écraser pas, sommeil, etc. */
+    fun enregistrerPoids(date: String, kg: Double) {
+        viewModelScope.launch {
+            val existant = dao.jourParDate(date)
+            dao.upsertJours(listOf((existant ?: Jour(date = date)).copy(poidsKg = kg, synchroLe = System.currentTimeMillis())))
+            message = "Pesée enregistrée : ${String.format("%.1f", kg).replace('.', ',')} kg"
         }
     }
 

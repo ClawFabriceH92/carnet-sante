@@ -45,11 +45,17 @@ import com.fabrice.carnetsante.security.Lock
 import com.fabrice.carnetsante.update.AutoUpdater
 import com.fabrice.carnetsante.update.UpdateManager
 import com.fabrice.carnetsante.util.Prefs
+import com.fabrice.carnetsante.pdf.ResultatParser
+import androidx.compose.material3.FilterChip
 
 @Composable
 fun ReglagesScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     var taille by remember { mutableStateOf(Prefs.taille(ctx).takeIf { it > 0 }?.toString() ?: "") }
+    var objectif by remember {
+        mutableStateOf(Prefs.poidsObjectif(ctx)?.let { ResultatParser.afficher(it) } ?: "")
+    }
+    var groupe by remember { mutableStateOf(Prefs.groupeSanguin(ctx)) }
     var dialoguePin by remember { mutableStateOf(false) }
     var biométrie by remember { mutableStateOf(Lock.biometrieActive(ctx)) }
     val etatMaj by UpdateManager.state.collectAsStateWithLifecycle()
@@ -100,6 +106,35 @@ fun ReglagesScreen(vm: AppViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            OutlinedTextField(
+                value = objectif,
+                onValueChange = { v ->
+                    objectif = v.filter { it.isDigit() || it == ',' || it == '.' }
+                    val kg = objectif.replace(',', '.').toDoubleOrNull()
+                    if (kg != null && kg in 20.0..300.0) Prefs.definirPoidsObjectif(ctx, kg)
+                    if (objectif.isBlank()) Prefs.definirPoidsObjectif(ctx, null)
+                },
+                label = { Text("Objectif de poids (kg, facultatif)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Groupe sanguin", style = MaterialTheme.typography.bodyMedium)
+            val groupes = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
+            groupes.chunked(4).forEach { ligne ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ligne.forEach { g ->
+                        FilterChip(
+                            selected = groupe == g,
+                            onClick = {
+                                groupe = if (groupe == g) "" else g
+                                Prefs.definirGroupeSanguin(ctx, groupe)
+                            },
+                            label = { Text(g) }
+                        )
+                    }
+                }
+            }
         }
 
         Carte("Sécurité") {

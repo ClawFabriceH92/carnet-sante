@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.fabrice.carnetsante.data.Prelevement
 import com.fabrice.carnetsante.data.Resultat
 import com.fabrice.carnetsante.pdf.ResultatParser
+import com.fabrice.carnetsante.util.Prefs
+import com.fabrice.carnetsante.data.Imc
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -35,6 +37,7 @@ import java.util.Locale
 fun AccueilScreen(vm: AppViewModel, onOnglet: (Int) -> Unit) {
     val prelevements by vm.prelevements.collectAsStateWithLifecycle()
     val jours by vm.jours.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val actes by vm.actes.collectAsStateWithLifecycle()
 
     val dernier = prelevements.firstOrNull()
@@ -60,6 +63,19 @@ fun AccueilScreen(vm: AppViewModel, onOnglet: (Int) -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        val groupe = Prefs.groupeSanguin(ctx)
+        if (groupe.isNotBlank()) {
+            Carte("Profil") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Statistique(groupe, "groupe sanguin")
+                    val taille = Prefs.taille(ctx)
+                    val poidsDernier = jours.firstOrNull { it.poidsKg != null }?.poidsKg
+                    val imc = Imc.calculer(poidsDernier, if (taille > 0) taille else null)
+                    if (imc != null) Statistique(ResultatParser.afficher(imc), "IMC (kg/m²)")
+                }
+            }
+        }
 
         Carte("Dernier prélèvement") {
             if (dernier == null) {
@@ -134,3 +150,5 @@ fun AccueilScreen(vm: AppViewModel, onOnglet: (Int) -> Unit) {
         }
     }
 }
+
+

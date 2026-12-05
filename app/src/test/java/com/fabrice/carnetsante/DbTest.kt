@@ -59,6 +59,17 @@ class DbTest {
     }
 
     @Test
+    fun une_pesee_manuelle_ne_perd_pas_les_pas_du_jour() = runBlocking {
+        db.dao().upsertJours(listOf(com.fabrice.carnetsante.data.Jour(date = "2026-12-04", pas = 8200, sommeilMin = 420)))
+        val existant = db.dao().jourParDate("2026-12-04")!!
+        db.dao().upsertJours(listOf(existant.copy(poidsKg = 78.4)))
+        val apres = db.dao().jourParDate("2026-12-04")!!
+        assertEquals(8200, apres.pas)
+        assertEquals(420, apres.sommeilMin)
+        assertEquals(78.4, apres.poidsKg!!, 0.001)
+    }
+
+    @Test
     fun acte_dentaire_est_supprimable() = runBlocking {
         db.dao().insererActe(ActeDentaire(dent = "16", type = "Couronne", date = "2026-10-01"))
         val acte = db.dao().actesOnce().first()

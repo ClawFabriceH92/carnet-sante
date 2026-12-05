@@ -47,6 +47,20 @@ object HealthSync {
         HealthPermission.getReadPermission(FloorsClimbedRecord::class)
     )
 
+    /** Permissions sans lesquelles la synchronisation n'a aucun intérêt. */
+    val essentielles: Set<String> = setOf(
+        HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(SleepSessionRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class)
+    )
+
+    /**
+     * Suffisant pour synchroniser : certaines versions de Health Connect ne
+     * connaissent pas encore toutes les permissions demandées (FC de repos par
+     * exemple). Exiger la totalité laissait le bouton Synchroniser désactivé.
+     */
+    fun suffisant(accordees: Set<String>): Boolean = accordees.any { it in essentielles }
+
     fun disponible(context: Context): Boolean =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
@@ -88,8 +102,9 @@ object HealthSync {
             return Resultat(emptyList(), "Health Connect n'est pas installé sur ce téléphone.")
         }
         val client = HealthConnectClient.getOrCreate(context)
-        if (!accordees(context).containsAll(permissions)) {
-            return Resultat(emptyList(), "Autorisations Health Connect incomplètes.")
+        val accordees = accordees(context)
+        if (!suffisant(accordees)) {
+            return Resultat(emptyList(), "Aucune autorisation Health Connect accordée : appuie sur Autoriser.")
         }
 
         val zone = ZoneId.systemDefault()
@@ -118,9 +133,9 @@ object HealthSync {
 
         // FC de repos fournie par Garmin, sinon minimum des mesures du jour.
         var reposFournie = false
-        for (r in client.charger<RestingHeartRateRecord> { j ->
+        for (r in runCatching { client.charger<RestingHeartRateRecord> { j ->
             ReadRecordsRequest(RestingHeartRateRecord::class, filtre, pageSize = 1000, pageToken = j)
-        }) {
+        } }.getOrDefault(emptyList())) {
             reposFournie = true
             parJour.jour(r.time).fcRepos = r.beatsPerMinute.toInt()
         }
@@ -135,14 +150,14 @@ object HealthSync {
                 }
             }
         }
-        for (r in client.charger<WeightRecord> { j ->
+        for (r in runCatching { client.charger<WeightRecord> { j ->
             ReadRecordsRequest(WeightRecord::class, filtre, pageSize = 1000, pageToken = j)
-        }) {
+        } }.getOrDefault(emptyList())) {
             parJour.jour(r.time).poidsKg = r.weight.inKilograms
         }
-        for (r in client.charger<BodyFatRecord> { j ->
+        for (r in runCatching { client.charger<BodyFatRecord> { j ->
             ReadRecordsRequest(BodyFatRecord::class, filtre, pageSize = 1000, pageToken = j)
-        }) {
+        } }.getOrDefault(emptyList())) {
             parJour.jour(r.time).masseGrasse = r.percentage.value
         }
 
