@@ -106,7 +106,7 @@ fun SanteScreen(vm: AppViewModel) {
                                 "IMC (kg/m²)",
                                 teinte = when (q.teinte) {
                                     Imc.TEINTE_ALERTE -> MaterialTheme.colorScheme.error
-                                    Imc.TEINTE_ATTENTION -> MaterialTheme.colorScheme.secondary
+                                    Imc.TEINTE_ATTENTION -> com.fabrice.carnetsante.ui.theme.Orange
                                     else -> MaterialTheme.colorScheme.primary
                                 }
                             )

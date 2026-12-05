@@ -11,47 +11,46 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Palette à rôles : sarcelle = structure, menthe = action/santé, corail = hors norme,
-// sable = échéance, gris ardoise = texte secondaire.
-val Sarcelle = Color(0xFF0F2A2E)
-val SarcelleClaire = Color(0xFF16383C)
-val Menthe = Color(0xFF4FC3A1)
-val MentheFoncee = Color(0xFF1F6F62)
-val Corail = Color(0xFFE4735F)
-val Sable = Color(0xFFE8C07A)
-val Encre = Color(0xFFEAF4F1)
-val Ardoise = Color(0xFF9DB8B4)
-val FondClair = Color(0xFFF3F8F7)
-val SurfaceClaire = Color(0xFFFFFFFF)
+// Charte graphique reprise de l'app « Suivi des maux de tête » : violet de
+// structure, vert d'action, orange d'alerte douce, rouge de dépassement.
+val Violet = Color(0xFF5B6CFF)
+val VioletClair = Color(0xFF8C97FF)
+val Vert = Color(0xFF2FBF71)
+val Orange = Color(0xFFF0A52B)
+val Rouge = Color(0xFFEF4D5A)
 
 private val Sombre = darkColorScheme(
-    primary = Menthe,
-    onPrimary = Sarcelle,
-    secondary = Sable,
-    onSecondary = Sarcelle,
-    error = Corail,
-    onError = Sarcelle,
-    background = Sarcelle,
-    onBackground = Encre,
-    surface = SarcelleClaire,
-    onSurface = Encre,
-    surfaceVariant = Color(0xFF1E474C),
-    onSurfaceVariant = Ardoise
+    primary = Violet,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF232B4A),
+    onPrimaryContainer = Color(0xFFDCE1FF),
+    secondary = Vert,
+    onSecondary = Color(0xFF06120B),
+    background = Color(0xFF0B0D13),
+    onBackground = Color(0xFFEEF2FF),
+    surface = Color(0xFF141824),
+    onSurface = Color(0xFFEEF2FF),
+    surfaceVariant = Color(0xFF1B2130),
+    onSurfaceVariant = Color(0xFFA9B4C9),
+    outline = Color(0xFF2A3244),
+    error = Rouge
 )
 
 private val Clair = lightColorScheme(
-    primary = MentheFoncee,
+    primary = Color(0xFF4353E8),
     onPrimary = Color.White,
-    secondary = Color(0xFF9A6B12),
+    primaryContainer = Color(0xFFE3E7FF),
+    onPrimaryContainer = Color(0xFF12173A),
+    secondary = Vert,
     onSecondary = Color.White,
-    error = Color(0xFFB23B28),
-    onError = Color.White,
-    background = FondClair,
-    onBackground = Color(0xFF0C2427),
-    surface = SurfaceClaire,
-    onSurface = Color(0xFF0C2427),
-    surfaceVariant = Color(0xFFE2EDEA),
-    onSurfaceVariant = Color(0xFF4A6460)
+    background = Color(0xFFEEF1F8),
+    onBackground = Color(0xFF131A2B),
+    surface = Color.White,
+    onSurface = Color(0xFF131A2B),
+    surfaceVariant = Color(0xFFF5F7FD),
+    onSurfaceVariant = Color(0xFF68738C),
+    outline = Color(0xFFDDE3F0),
+    error = Rouge
 )
 
 private val Typo = Typography(

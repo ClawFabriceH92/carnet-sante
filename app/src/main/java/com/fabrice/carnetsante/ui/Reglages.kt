@@ -35,7 +35,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
 import com.fabrice.carnetsante.BuildConfig
+import com.fabrice.carnetsante.cephalees.ui.CriseViewModel
+import com.fabrice.carnetsante.data.Sauvegarde
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.fabrice.carnetsante.security.Lock
 import com.fabrice.carnetsante.update.AutoUpdater
 import com.fabrice.carnetsante.update.UpdateManager
@@ -49,8 +54,20 @@ fun ReglagesScreen(vm: AppViewModel) {
     var biométrie by remember { mutableStateOf(Lock.biometrieActive(ctx)) }
     val etatMaj by UpdateManager.state.collectAsStateWithLifecycle()
 
+    val vmCephalees: CriseViewModel = viewModel()
+    val portee = rememberCoroutineScope()
     val choisirImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importerArchive(uri)
+        if (uri != null) portee.launch {
+            when (val type = Sauvegarde.classer(ctx, uri)) {
+                is Sauvegarde.Type.Analyses -> vm.importerArchive(uri)
+                is Sauvegarde.Type.Cephalees -> {
+                    vmCephalees.restaurer(type.json)
+                    vm.message = "Sauvegarde des maux de tête restaurée."
+                }
+                Sauvegarde.Type.Inconnu -> vm.message =
+                    "Fichier non reconnu : ni une sauvegarde d'analyses, ni une sauvegarde des maux de tête."
+            }
+        }
     }
 
     Column(
@@ -155,7 +172,7 @@ fun ReglagesScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Importer une sauvegarde") }
             Text(
-                "L'import ajoute ce qui manque sans écraser l'existant.",
+                "Reconnaît la sauvegarde du carnet (ZIP) comme celle des maux de tête (JSON). L'import ajoute ce qui manque.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -208,7 +225,7 @@ fun ReglagesScreen(vm: AppViewModel) {
 
         Carte("À propos") {
             Text(
-                "Carnet Santé 1.0 · données de santé conservées sur l'appareil, aucun compte, aucun envoi. " +
+                "Carnet Santé ${BuildConfig.VERSION_NAME} · données de santé conservées sur l'appareil, aucun compte, aucun envoi. " +
                     "Les repères affichés ne constituent pas un diagnostic : seul un médecin interprète un résultat.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
