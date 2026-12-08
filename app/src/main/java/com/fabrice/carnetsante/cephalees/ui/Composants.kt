@@ -1,5 +1,6 @@
 package com.fabrice.carnetsante.cephalees.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -217,13 +218,22 @@ fun BoutonPrincipal(texte: String, modifier: Modifier = Modifier, onClick: () ->
 }
 
 @Composable
-fun BoutonSecondaire(texte: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun BoutonSecondaire(
+    texte: String,
+    modifier: Modifier = Modifier,
+    couleur: Color? = null,
+    onClick: () -> Unit,
+) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp),
         shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = couleur ?: MaterialTheme.colorScheme.primary,
+        ),
+        border = BorderStroke(1.dp, (couleur ?: MaterialTheme.colorScheme.outline).copy(alpha = 0.45f)),
     ) { Text(texte, fontSize = 13.5.sp) }
 }
 

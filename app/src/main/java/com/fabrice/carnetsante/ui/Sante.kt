@@ -121,13 +121,20 @@ fun SanteScreen(vm: AppViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val i = Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS")
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                runCatching { ctx.startActivity(i) }
-                                    .onFailure { openHealthConnect(ctx) }
+                                // Un intent non resolu leve sans rien afficher :
+                                // on teste la cible AVANT, et on le dit sinon.
+                                if (!ouvrirHealthConnect(ctx)) {
+                                    vm.message = "Aucun ecran Health Connect accessible sur ce telephone. " +
+                                        "Passe par Reglages > Applications > Health Connect."
+                                }
                             },
                             modifier = Modifier.weight(1f)
                         ) { Text("Ouvrir Health Connect") }
+                        OutlinedButton(
+                            onClick = { demander.launch(HealthSync.permissions) },
+                            modifier = Modifier.weight(1f),
+                            enabled = vm.hcDisponible
+                        ) { Text("Autorisations") }
                     }
                 }
             }
@@ -322,18 +329,29 @@ private fun RowScope.Valeur(texte: String?, poids: Float) {
 }
 
 
-/** Repli : ouvrir l'écran de contrôle des permissions dans Health Connect. */
-private fun openHealthConnect(ctx: android.content.Context) {
-    val intentions = listOf(
+/**
+ * Ouvre Health Connect. Renvoie false quand aucune cible n'est installee.
+ *
+ * Verifier la resolution AVANT startActivity evite le "je clique et rien ne se
+ * passe" : sans cible, startActivity leve une exception que le repli avalait,
+ * et l'ecran restait identique.
+ */
+private fun ouvrirHealthConnect(ctx: android.content.Context): Boolean {
+    val pm = ctx.packageManager
+    val cibles = listOf(
         android.content.Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"),
-        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            android.net.Uri.parse("package:com.google.android.apps.healthdata")),
-        android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+        android.content.Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:com.google.android.apps.healthdata")
+        )
     )
-    for (i in intentions) {
+    for (i in cibles) {
         i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { ctx.startActivity(i) }.isSuccess) return
+        val resolue = pm.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        if (resolue == null) continue
+        if (runCatching { ctx.startActivity(i) }.isSuccess) return true
     }
+    return false
 }
 
 

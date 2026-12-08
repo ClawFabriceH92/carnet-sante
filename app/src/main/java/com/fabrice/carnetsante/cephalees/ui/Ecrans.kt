@@ -221,6 +221,9 @@ fun EcranStats(crises: List<Crise>) {
             Box(Modifier.weight(1f)) { Kpi(bilan.joursSansDouleur.toString(), "jours sans douleur") }
         }
 
+        Spacer(Modifier.height(4.dp))
+        CalendrierMois(crises)
+
         Section("Tendance", "7 jours") {
             LigneStat("Cette semaine", bilan.semaineCourante.toString())
             LigneStat("Semaine précédente", bilan.semainePrecedente.toString())

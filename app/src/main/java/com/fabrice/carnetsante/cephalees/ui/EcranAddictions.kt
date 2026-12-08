@@ -118,16 +118,24 @@ fun EcranAddictions(
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 BoutonPrincipal(texte = "Ça s'est reproduit") { dialogueRechute = addiction }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     BoutonSecondaire("Détail", Modifier.weight(1f)) { dialogueDetail = addiction }
-                    BoutonSecondaire("Supprimer", Modifier.weight(1f)) { dialogueSuppression = addiction }
+                    BoutonSecondaire(
+                        "Supprimer",
+                        Modifier.weight(1f),
+                        couleur = MaterialTheme.colorScheme.error,
+                    ) { dialogueSuppression = addiction }
                 }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(14.dp))
         BoutonSecondaire("+ Ajouter une addiction") { dialogueAjout = true }
         Spacer(Modifier.height(20.dp))
     }
