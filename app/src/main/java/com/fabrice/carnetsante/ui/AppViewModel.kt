@@ -16,11 +16,13 @@ import com.fabrice.carnetsante.data.Repo
 import com.fabrice.carnetsante.data.Tendance
 import com.fabrice.carnetsante.data.Tendances
 import com.fabrice.carnetsante.health.HealthSync
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -94,18 +96,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun exporterArchive(onFichier: (File) -> Unit) {
         occupe = true
         viewModelScope.launch {
-            val f = Repo.exporterArchive(getApplication(), dao)
-            occupe = false
-            onFichier(f)
+            try {
+                val f = Repo.exporterArchive(getApplication(), dao)
+                onFichier(f)
+            } catch (e: Exception) {
+                // Sans ce filet, une erreur d'écriture laissait occupe = true et
+                // bloquait tous les exports jusqu'au redémarrage.
+                message = "Export impossible : ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                occupe = false
+            }
         }
     }
 
     fun exporterCsv(onFichier: (File) -> Unit) {
         viewModelScope.launch {
-            val texte = Repo.exporterCsv(dao)
-            val f = File(getApplication<Application>().cacheDir, "analyses-${java.time.LocalDate.now()}.csv")
-            f.writeText(texte)
-            onFichier(f)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val texte = Repo.exporterCsv(dao)
+                    val dossier = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
+                    val f = File(dossier, "analyses-${java.time.LocalDate.now()}.csv")
+                    f.writeText(texte)
+                    f
+                }
+            }.onSuccess(onFichier)
+                .onFailure { message = "Export CSV impossible : ${it.message ?: it.javaClass.simpleName}" }
         }
     }
 

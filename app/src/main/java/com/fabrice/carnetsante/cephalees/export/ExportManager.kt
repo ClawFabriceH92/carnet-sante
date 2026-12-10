@@ -32,7 +32,19 @@ object ExportManager {
     private val HEURE = DateTimeFormatter.ofPattern("HH:mm") as DateTimeFormatter
 
     private fun dossier(context: Context): File =
-        File(context.cacheDir, "exports").apply { mkdirs() }
+        File(context.cacheDir, "exports").apply {
+            mkdirs()
+            purger(this)
+        }
+
+    /** Le cache ne doit pas conserver indéfiniment l'historique complet en clair. */
+    private fun purger(dossier: File, garder: Int = 5) {
+        val fichiers = dossier.listFiles()
+            ?.filter { it.isFile }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        fichiers.drop(garder).forEach { it.delete() }
+    }
 
     private fun maintenant(): LocalDate = LocalDate.now()
 
@@ -268,7 +280,8 @@ object ExportManager {
             "Intensité moyenne (30 j) : ${arrondi(bilan.intensiteMoyenne)} / 10",
             "Durée moyenne (30 j) : ${arrondi(bilan.dureeMoyenneHeures)} h",
             "Jours sans douleur (30 j) : ${bilan.joursSansDouleur} sur 30",
-            "Crises ayant dépassé la soirée : ${bilan.crisesLongues}",
+            "Crises de ${Temps.DUREE_LONGUE} h ou plus : ${bilan.crisesLongues}",
+            "Crises ayant dépassé la soirée : ${bilan.soireesDepassees}",
             "Jours avec médicament ce mois : ${bilan.medicamentsJours} " +
                 "(seuil ${bilan.seuilMedicaments} j, ICHD-3)",
             "Prises ce mois : ${bilan.prisesMois} · dose cumulée ${bilan.mgMois} mg",

@@ -1,5 +1,7 @@
 package com.fabrice.carnetsante.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +41,9 @@ fun AccueilScreen(vm: AppViewModel, onOnglet: (Int) -> Unit) {
     val jours by vm.jours.collectAsStateWithLifecycle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val actes by vm.actes.collectAsStateWithLifecycle()
+    val choisirPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importerPdf(uri)
+    }
 
     val dernier = prelevements.firstOrNull()
     var resultats by remember { mutableStateOf<List<Resultat>>(emptyList()) }
@@ -145,7 +150,7 @@ fun AccueilScreen(vm: AppViewModel, onOnglet: (Int) -> Unit) {
         }
 
         Spacer(Modifier.height(2.dp))
-        Button(onClick = { onOnglet(1) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { choisirPdf.launch(arrayOf("application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
             Text("Importer un compte rendu")
         }
     }

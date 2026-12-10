@@ -54,8 +54,9 @@ fun RacineCephalees(vm: CriseViewModel = viewModel()) {
 
     LaunchedEffect(crises.size) {
         if (vm.sauvegardeAutoDue()) {
-            vm.exporter(Sortie.JSON, partager = false)
-            vm.marquerSauvegarde()
+            // L'horodatage n'est posé qu'après un export réussi : un échec ne doit
+            // pas repousser la sauvegarde d'un mois entier.
+            vm.exporter(Sortie.JSON, partager = false) { vm.marquerSauvegarde() }
         }
     }
 

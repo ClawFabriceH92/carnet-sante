@@ -195,7 +195,13 @@ object Repo {
     /** Archive complète : donnees.json + pdfs/ + analyses.csv. */
     suspend fun exporterArchive(context: Context, dao: Dao): File =
         withContext(Dispatchers.IO) {
-            val fichier = File(context.cacheDir, "carnet-sante-${LocalDate.now()}.zip")
+            // Dans cacheDir/exports, seul dossier du cache déclaré au FileProvider.
+            val dossier = File(context.cacheDir, "exports").apply { mkdirs() }
+            dossier.listFiles { f -> f.name.startsWith("carnet-sante-") && f.extension == "zip" }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(1)
+                ?.forEach { it.delete() }
+            val fichier = File(dossier, "carnet-sante-${LocalDate.now()}.zip")
             ZipOutputStream(fichier.outputStream().buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry("donnees.json"))
                 zip.write(versJson(dao).toByteArray())
