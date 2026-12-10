@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.fabrice.carnetsante.cephalees.data.Addiction
 import com.fabrice.carnetsante.cephalees.data.AppDb
 import com.fabrice.carnetsante.cephalees.data.Rechute
@@ -13,6 +14,7 @@ import com.fabrice.carnetsante.cephalees.data.Crise
 import com.fabrice.carnetsante.cephalees.data.Reglages
 import com.fabrice.carnetsante.cephalees.data.Stats
 import com.fabrice.carnetsante.cephalees.export.ExportManager
+import com.fabrice.carnetsante.cephalees.export.ExportManager.SauvegardeCephalees
 import com.fabrice.carnetsante.cephalees.export.FichierExport
 import com.fabrice.carnetsante.cephalees.sync.Rappels
 import com.fabrice.carnetsante.cephalees.util.Diag
@@ -127,6 +129,10 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
                 else Rappels.annuler(getApplication(), crise.id)
                 message = "Crise mise à jour"
             } else {
+                if (f.enCours && dao.toutesMaintenant().any { it.finLe == null }) {
+                    message = "Une crise est déjà en cours : clôture-la avant d'en démarrer une autre."
+                    return@launch
+                }
                 val id = dao.inserer(f.versCrise())
                 // Crise ouverte : on demande le lendemain si elle est terminée.
                 if (f.enCours) Rappels.programmer(getApplication(), id)
@@ -141,6 +147,12 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
     fun demarrerMaintenant() {
         val maintenant = System.currentTimeMillis()
         viewModelScope.launch {
+            // Deux taps rapides ne doivent pas laisser deux crises ouvertes : la
+            // seconde ne serait plus affichée et ne pourrait jamais être clôturée.
+            if (dao.toutesMaintenant().any { it.finLe == null }) {
+                message = "Une crise est déjà en cours."
+                return@launch
+            }
             val id = dao.inserer(
                 Crise(
                     debutLe = maintenant - (maintenant % 3_600_000L),
@@ -181,19 +193,25 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
 
     // ----------------------------------------------------------- exports
 
-    fun exporter(sortie: Sortie, partager: Boolean = true) {
+    fun exporter(sortie: Sortie, partager: Boolean = true, onSucces: () -> Unit = {}) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             val liste = crises.value
-            if (liste.isEmpty()) {
+            if (sortie != Sortie.JSON && liste.isEmpty()) {
                 message = "Aucune crise à exporter"
+                return@launch
+            }
+            if (sortie == Sortie.JSON && liste.isEmpty() && addictions.value.isEmpty()) {
+                message = "Aucune donnée à exporter"
                 return@launch
             }
             val resultat = withContext(Dispatchers.IO) {
                 runCatching {
                     when (sortie) {
                         Sortie.CSV -> ExportManager.csv(app, liste)
-                        Sortie.JSON -> ExportManager.json(app, liste)
+                        Sortie.JSON -> ExportManager.json(
+                            app, liste, addictions.value, rechutes.value
+                        )
                         Sortie.PDF -> ExportManager.pdf(app, liste, Stats.bilan(liste))
                     }
                 }
@@ -203,6 +221,7 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
                 // Une sauvegarde automatique ne doit pas ouvrir le sélecteur de partage.
                 if (partager) partage = it
                 Diag.record("export", "${it.nom} (${it.description})")
+                onSucces()
             }.onFailure {
                 Diag.record("export", it)
                 message = "Export impossible : ${it.message}"
@@ -223,24 +242,59 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
         reglages.derniereSauvegarde = System.currentTimeMillis()
     }
 
-    fun restaurer(texte: String) {
+    /**
+     * Remplace l'historique par [sauvegarde]. L'appelant doit avoir demandé
+     * confirmation : l'opération est destructive. Les données actuelles sont
+     * d'abord écrites dans le cache, et le remplacement est transactionnel.
+     */
+    fun restaurer(sauvegarde: SauvegardeCephalees, onFini: (Boolean) -> Unit = {}) {
+        val app = getApplication<Application>()
         viewModelScope.launch {
-            val resultat = runCatching { ExportManager.lireJson(texte) }
-            resultat.onSuccess { liste ->
+            val resultat = runCatching {
                 withContext(Dispatchers.IO) {
-                    Rappels.annulerTout(getApplication())
-                    dao.toutSupprimer()
-                    dao.insererTout(liste.map { it.copy(id = 0) })
+                    val db = AppDb.get(app)
+                    // Filet de sécurité : l'état remplacé reste relisible un moment.
+                    val secours = ExportManager.json(
+                        app, crises.value, addictions.value, rechutes.value
+                    )
+                    db.withTransaction {
+                        Rappels.annulerTous(app, crises.value.map { it.id })
+                        dao.toutSupprimer()
+                        dao.insererTout(sauvegarde.crises.map { it.copy(id = 0) })
+
+                        if (sauvegarde.addictions != null) {
+                            daoAddictions.viderRechutes()
+                            daoAddictions.toutSupprimer()
+                            val correspondance = mutableMapOf<Long, Long>()
+                            sauvegarde.addictions.forEach { a ->
+                                correspondance[a.id] = daoAddictions.ajouter(a.copy(id = 0))
+                            }
+                            val rechutes = sauvegarde.rechutes.orEmpty()
+                                .filter { it.addictionId in correspondance }
+                                .map { it.copy(id = 0, addictionId = correspondance.getValue(it.addictionId)) }
+                            if (rechutes.isNotEmpty()) daoAddictions.ajouterToutesRechutes(rechutes)
+                        }
+                    }
+                    secours
                 }
+            }
+            resultat.onSuccess { secours ->
                 // Une crise encore ouverte dans la sauvegarde doit retrouver son rappel.
                 dao.toutesMaintenant().firstOrNull { it.finLe == null }?.let { ouverte ->
-                    Rappels.programmer(getApplication(), ouverte.id)
+                    Rappels.programmer(app, ouverte.id)
                 }
-                message = "Sauvegarde restaurée · ${liste.size} crises"
-                Diag.record("restauration", "${liste.size} crises")
+                val addictions = sauvegarde.addictions?.size
+                message = buildString {
+                    append("Sauvegarde restaurée · ${sauvegarde.crises.size} crises")
+                    if (addictions != null) append(", $addictions addiction(s)")
+                    append(" · état précédent : ${secours.nom}")
+                }
+                Diag.record("restauration", "${sauvegarde.crises.size} crises, ${addictions ?: "addictions inchangées"}")
+                onFini(true)
             }.onFailure {
                 message = "Restauration impossible : ${it.message}"
                 Diag.record("restauration", it)
+                onFini(false)
             }
         }
     }

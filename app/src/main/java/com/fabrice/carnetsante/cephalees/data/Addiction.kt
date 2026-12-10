@@ -47,11 +47,20 @@ interface AddictionDao {
     @Query("SELECT * FROM rechute ORDER BY horodatage DESC")
     fun rechutes(): Flow<List<Rechute>>
 
+    @Query("SELECT * FROM addiction ORDER BY ordre, nom")
+    suspend fun toutesMaintenant(): List<Addiction>
+
+    @Query("SELECT * FROM rechute ORDER BY horodatage DESC")
+    suspend fun rechutesMaintenant(): List<Rechute>
+
     @Insert
     suspend fun ajouter(addiction: Addiction): Long
 
     @Query("DELETE FROM addiction WHERE id = :id")
     suspend fun supprimer(id: Long)
+
+    @Query("DELETE FROM addiction")
+    suspend fun toutSupprimer()
 
     @Query("DELETE FROM rechute WHERE addictionId = :id")
     suspend fun supprimerRechutesDe(id: Long)

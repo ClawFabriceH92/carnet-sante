@@ -54,8 +54,9 @@ object Rappels {
         NotificationsCrise.annuler(context, criseId)
     }
 
-    /** Après une restauration, les identifiants changent : on repart de zéro. */
-    fun annulerTout(context: Context) {
-        WorkManager.getInstance(context).cancelAllWork()
+    /** Après une restauration, les identifiants changent : on annule les rappels connus. */
+    fun annulerTous(context: Context, ids: Collection<Long>) {
+        val manager = WorkManager.getInstance(context)
+        ids.forEach { manager.cancelUniqueWork(PREFIXE + it) }
     }
 }

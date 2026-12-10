@@ -29,6 +29,6 @@ class SauvegardeInstrumentedTest {
         f.writeText(json)
         val type = Sauvegarde.classer(ctx, Uri.fromFile(f))
         assertTrue(type is Sauvegarde.Type.Cephalees)
-        assertEquals(1, ExportManager.lireJson((type as Sauvegarde.Type.Cephalees).json).size)
+        assertEquals(1, ExportManager.lireJson((type as Sauvegarde.Type.Cephalees).json).crises.size)
     }
 }

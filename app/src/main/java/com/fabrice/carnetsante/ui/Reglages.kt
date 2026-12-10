@@ -37,7 +37,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import com.fabrice.carnetsante.BuildConfig
+import com.fabrice.carnetsante.cephalees.export.ExportManager
+import com.fabrice.carnetsante.cephalees.export.ExportManager.SauvegardeCephalees
 import com.fabrice.carnetsante.cephalees.ui.CriseViewModel
+import com.fabrice.carnetsante.cephalees.ui.DialogueRestauration
 import com.fabrice.carnetsante.data.Sauvegarde
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
@@ -61,6 +64,7 @@ fun ReglagesScreen(vm: AppViewModel) {
         mutableStateOf(Prefs.anneeNaissance(ctx).takeIf { it > 1900 }?.toString() ?: "")
     }
     var dialoguePin by remember { mutableStateOf(false) }
+    var aRestaurer by remember { mutableStateOf<SauvegardeCephalees?>(null) }
     var biométrie by remember { mutableStateOf(Lock.biometrieActive(ctx)) }
     val etatMaj by UpdateManager.state.collectAsStateWithLifecycle()
 
@@ -71,8 +75,9 @@ fun ReglagesScreen(vm: AppViewModel) {
             when (val type = Sauvegarde.classer(ctx, uri)) {
                 is Sauvegarde.Type.Analyses -> vm.importerArchive(uri)
                 is Sauvegarde.Type.Cephalees -> {
-                    vmCephalees.restaurer(type.json)
-                    vm.message = "Sauvegarde des maux de tête restaurée."
+                    runCatching { ExportManager.lireJson(type.json) }
+                        .onSuccess { aRestaurer = it }
+                        .onFailure { vm.message = "Sauvegarde illisible : ${it.message}" }
                 }
                 Sauvegarde.Type.Inconnu -> vm.message =
                     "Fichier non reconnu : ni une sauvegarde d'analyses, ni une sauvegarde des maux de tête."
@@ -312,6 +317,23 @@ fun ReglagesScreen(vm: AppViewModel) {
             }
         )
     }
+
+    DialogueRestauration(
+        sauvegarde = aRestaurer,
+        crisesActuelles = vmCephalees.crises.value.size,
+        addictionsActuelles = vmCephalees.addictions.value.size,
+        onAnnuler = { aRestaurer = null },
+        onConfirmer = { sauvegarde ->
+            aRestaurer = null
+            vmCephalees.restaurer(sauvegarde) { ok ->
+                vm.message = if (ok) {
+                    "Sauvegarde des maux de tête restaurée : ${sauvegarde.crises.size} crises."
+                } else {
+                    "Restauration des maux de tête impossible (voir l'onglet Suivi)."
+                }
+            }
+        },
+    )
 
     LaunchedEffect(Unit) { vm.verifierHealthConnect() }
 }
