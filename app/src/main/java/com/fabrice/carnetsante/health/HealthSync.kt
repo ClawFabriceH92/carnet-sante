@@ -55,9 +55,10 @@ object HealthSync {
     )
 
     /**
-     * Suffisant pour synchroniser : certaines versions de Health Connect ne
-     * connaissent pas encore toutes les permissions demandées (FC de repos par
-     * exemple). Exiger la totalité laissait le bouton Synchroniser désactivé.
+     * Suffisant pour synchroniser : au moins une permission utile. Certaines
+     * versions de Health Connect ne connaissent pas encore toutes les permissions
+     * demandées ; chaque lecture est de toute façon tolérante à un refus partiel
+     * (cf. [synchroniser]) et les types manquants sont signalés.
      */
     fun suffisant(accordees: Set<String>): Boolean = accordees.any { it in essentielles }
 
@@ -136,6 +137,7 @@ object HealthSync {
 
         // FC de repos fournie par Garmin, sinon minimum des mesures du jour.
         var reposFournie = false
+        var fcRefusee = false
         for (r in runCatching { client.charger<RestingHeartRateRecord> { j ->
             ReadRecordsRequest(RestingHeartRateRecord::class, filtre, pageSize = 1000, pageToken = j)
         } }.getOrDefault(emptyList())) {
@@ -143,9 +145,16 @@ object HealthSync {
             parJour.jour(r.time).fcRepos = r.beatsPerMinute.toInt()
         }
         if (!reposFournie) {
-            for (r in client.charger<HeartRateRecord> { j ->
-                ReadRecordsRequest(HeartRateRecord::class, filtre, pageSize = 1000, pageToken = j)
-            }) {
+            // Lecture non couverte par les permissions accordées : sans runCatching,
+            // une SecurityException faisait échouer toute la synchronisation, y
+            // compris les pas et le sommeil déjà lus.
+            val lectures = runCatching {
+                client.charger<HeartRateRecord> { j ->
+                    ReadRecordsRequest(HeartRateRecord::class, filtre, pageSize = 1000, pageToken = j)
+                }
+            }
+            fcRefusee = lectures.isFailure
+            for (r in lectures.getOrDefault(emptyList())) {
                 for (echantillon in r.samples) {
                     val j = parJour.jour(echantillon.time)
                     val bpm = echantillon.beatsPerMinute.toInt()
@@ -156,7 +165,10 @@ object HealthSync {
         for (r in runCatching { client.charger<WeightRecord> { j ->
             ReadRecordsRequest(WeightRecord::class, filtre, pageSize = 1000, pageToken = j)
         } }.getOrDefault(emptyList())) {
-            parJour.jour(r.time).poidsKg = r.weight.inKilograms
+            // Même borne que la saisie manuelle : une pesée aberrante ne doit pas
+            // fausser l'IMC ni la courbe.
+            val kg = r.weight.inKilograms
+            if (kg in 20.0..300.0) parJour.jour(r.time).poidsKg = kg
         }
         for (r in runCatching { client.charger<BodyFatRecord> { j ->
             ReadRecordsRequest(BodyFatRecord::class, filtre, pageSize = 1000, pageToken = j)
@@ -189,6 +201,7 @@ object HealthSync {
             append("${jours.size} jour(s) récupérés")
             if (sansPas == jours.size) append(" · aucun pas fourni par Garmin")
             if (sansSommeil == jours.size) append(" · aucun sommeil fourni par Garmin")
+            if (fcRefusee) append(" · fréquence cardiaque non autorisée")
         }
         return Resultat(jours, note)
     }
