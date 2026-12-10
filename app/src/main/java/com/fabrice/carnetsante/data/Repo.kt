@@ -8,7 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.zip.ZipEntry
@@ -27,6 +29,41 @@ object Repo {
         val prelevementId: Long? = null,
         val nbResultats: Int = 0
     )
+
+    /** Plafonds de sécurité pour une archive reçue : ni zip bomb, ni milliers d'entrées. */
+    private const val ENTREES_MAX = 500
+    private const val TAILLE_JSON_MAX = 5L * 1024 * 1024
+    private const val TAILLE_PDF_MAX = 25L * 1024 * 1024
+
+    /**
+     * Destination d'une entrée « pdfs/… ». Le nom doit être un simple nom de
+     * fichier et le chemin canonique doit rester un enfant direct de [dossier] :
+     * une entrée « pdfs/../../shared_prefs/carnet-securite.xml » est refusée.
+     */
+    internal fun cheminPdf(dossier: File, nomEntree: String): File? {
+        val base = nomEntree.removePrefix("pdfs/")
+        if (base.isBlank() || base == "." || base == ".." ||
+            base.contains('/') || base.contains('\\')
+        ) return null
+        val racine = dossier.canonicalFile
+        val fichier = File(racine, base).canonicalFile
+        return if (fichier.parentFile == racine) fichier else null
+    }
+
+    /** Lit une entrée avec un plafond : [ZipInputStream] ne connaît pas la taille décompressée. */
+    private fun lireEntree(zip: ZipInputStream, max: Long): ByteArray {
+        val sortie = ByteArrayOutputStream()
+        val tampon = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val lus = zip.read(tampon)
+            if (lus < 0) break
+            total += lus
+            if (total > max) throw IOException("Entrée d'archive trop volumineuse")
+            sortie.write(tampon, 0, lus)
+        }
+        return sortie.toByteArray()
+    }
 
     private fun sha256(octets: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(octets).joinToString("") { "%02x".format(it) }
@@ -236,12 +273,21 @@ object Repo {
                 context.contentResolver.openInputStream(uri)?.use { flux ->
                     ZipInputStream(flux.buffered()).use { zip ->
                         var entree = zip.nextEntry
+                        var entrees = 0
                         while (entree != null) {
+                            entrees++
+                            if (entrees > ENTREES_MAX) {
+                                return@withContext ResultatImport(false, "Archive refusée : trop de fichiers.")
+                            }
                             when {
-                                entree.name == "donnees.json" -> trouve = zip.readBytes().decodeToString()
+                                entree.name == "donnees.json" ->
+                                    trouve = lireEntree(zip, TAILLE_JSON_MAX).decodeToString()
                                 entree.name.startsWith("pdfs/") && !entree.isDirectory -> {
-                                    val f = File(dossier, entree.name.removePrefix("pdfs/"))
-                                    if (!f.exists()) f.writeBytes(zip.readBytes())
+                                    val f = cheminPdf(dossier, entree.name)
+                                        ?: return@withContext ResultatImport(
+                                            false, "Archive refusée : nom de fichier PDF invalide."
+                                        )
+                                    if (!f.exists()) f.writeBytes(lireEntree(zip, TAILLE_PDF_MAX))
                                 }
                             }
                             zip.closeEntry()
@@ -254,13 +300,14 @@ object Repo {
 
             val racine = runCatching { JSONObject(json) }.getOrNull()
                 ?: return@withContext ResultatImport(false, "JSON illisible.")
-            val existants = dao.prelevementsOnce().map { it.sha256 }.toSet()
+            val existants = dao.prelevementsOnce().map { it.sha256 }.toMutableSet()
             val prelevements = racine.optJSONArray("prelevements") ?: JSONArray()
             var importes = 0
             var analyses = 0
             for (i in 0 until prelevements.length()) {
                 val p = prelevements.getJSONObject(i)
-                if (p.optString("sha256") in existants) continue
+                val empreinte = p.optString("sha256")
+                if (empreinte in existants) continue
                 val id = dao.insererPrelevement(
                     Prelevement(
                         date = p.optString("date"),
@@ -284,6 +331,7 @@ object Repo {
                     )
                 }
                 dao.insererResultats(liste)
+                existants += empreinte
                 importes++; analyses += liste.size
             }
             val jours = racine.optJSONArray("jours") ?: JSONArray()
