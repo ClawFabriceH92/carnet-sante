@@ -29,10 +29,10 @@ class LockTest {
 
     @Test
     fun longueur_du_pin() {
-        assertTrue(Lock.pinValide("1234"))
+        assertFalse(Lock.pinValide("1234"))
         assertTrue(Lock.pinValide("123456"))
-        assertFalse(Lock.pinValide("123"))
+        assertFalse(Lock.pinValide("12345"))
         assertFalse(Lock.pinValide("1234567"))
-        assertFalse(Lock.pinValide("12a4"))
+        assertFalse(Lock.pinValide("12a456"))
     }
 }

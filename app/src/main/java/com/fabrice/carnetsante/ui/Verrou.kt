@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.fabrice.carnetsante.security.Lock
+import kotlinx.coroutines.delay
 
 /** Écran de déverrouillage : code PIN, et empreinte si elle est activée. */
 @Composable
@@ -47,6 +49,14 @@ fun Verrou(onDeverrouille: () -> Unit) {
     var saisie by remember { mutableStateOf("") }
     var erreur by remember { mutableStateOf<String?>(null) }
     val activite = context as? FragmentActivity
+    val attendue = Lock.longueurPin(context).takeIf { it in 4..6 }
+    // Blocage persistant après plusieurs codes faux : le compteur survit au redémarrage.
+    val restant by produceState(initialValue = Lock.secondesRestantes(context)) {
+        while (true) {
+            value = Lock.secondesRestantes(context)
+            delay(1_000)
+        }
+    }
 
     fun lancerEmpreinte() {
         if (!Lock.biometrieActive(context)) return
@@ -86,7 +96,7 @@ fun Verrou(onDeverrouille: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Text("Carnet Santé", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Code à 4 à 6 chiffres",
+                if (attendue != null) "Code à $attendue chiffres" else "Code à 4 à 6 chiffres",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -104,7 +114,14 @@ fun Verrou(onDeverrouille: () -> Unit) {
                     )
                 }
             }
-            if (erreur != null) {
+            if (restant > 0) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Trop d'essais. Réessaie dans $restant s.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else if (erreur != null) {
                 Spacer(Modifier.height(12.dp))
                 Text(erreur!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
@@ -120,13 +137,28 @@ fun Verrou(onDeverrouille: () -> Unit) {
                                 onClick = {
                                     if (t == "⌫") {
                                         saisie = saisie.dropLast(1)
+                                    } else if (restant > 0) {
+                                        erreur = null
                                     } else {
                                         if (saisie.length < 6) saisie += t
-                                        if (saisie.length >= 4 && Lock.verifier(context, saisie)) {
+                                        val doitVerifier = if (attendue != null) {
+                                            saisie.length == attendue
+                                        } else {
+                                            saisie.length == 6
+                                        }
+                                        // PIN historique de longueur inconnue : on teste aussi
+                                        // les longueurs intermédiaires, sans compter d'échec.
+                                        val essaiIntermediaire = attendue == null && saisie.length in 4..5
+                                        if (essaiIntermediaire && Lock.verifier(context, saisie, compterEchec = false)) {
                                             onDeverrouille()
-                                        } else if (saisie.length == 6) {
-                                            erreur = "Code incorrect"
-                                            saisie = ""
+                                        } else if (doitVerifier) {
+                                            if (Lock.verifier(context, saisie)) {
+                                                onDeverrouille()
+                                            } else {
+                                                erreur = if (Lock.secondesRestantes(context) > 0) null
+                                                else "Code incorrect"
+                                                saisie = ""
+                                            }
                                         }
                                     }
                                 },

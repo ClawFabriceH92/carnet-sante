@@ -282,7 +282,8 @@ fun ReglagesScreen(vm: AppViewModel) {
         }
 
         Carte("Rapport de plantage") {
-            val fichier = java.io.File(ctx.filesDir, "dernier-plantage.txt")
+            val dossier = java.io.File(ctx.filesDir, "export")
+            val fichier = java.io.File(dossier, "dernier-plantage.txt")
             Text(
                 if (fichier.exists()) "Un plantage a été enregistré sur ce téléphone."
                 else "Aucun plantage enregistré.",
@@ -352,7 +353,7 @@ private fun DialoguePin(onFermer: () -> Unit, onValider: (String) -> Unit) {
                 OutlinedTextField(
                     value = premier,
                     onValueChange = { premier = it.filter { c -> c.isDigit() }.take(6) },
-                    label = { Text("Code (4 à 6 chiffres)") },
+                    label = { Text("Code (6 chiffres)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true
@@ -373,7 +374,7 @@ private fun DialoguePin(onFermer: () -> Unit, onValider: (String) -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 when {
-                    !Lock.pinValide(premier) -> erreur = "4 à 6 chiffres attendus."
+                    !Lock.pinValide(premier) -> erreur = "6 chiffres attendus."
                     premier != second -> erreur = "Les deux codes diffèrent."
                     else -> onValider(premier)
                 }

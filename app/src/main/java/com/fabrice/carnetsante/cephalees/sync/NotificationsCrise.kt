@@ -68,6 +68,8 @@ object NotificationsCrise {
                 ),
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            // Le diagnostic ne doit pas s'afficher sur l'écran de verrouillage.
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setAutoCancel(false)
             .setOngoing(false)
             .setContentIntent(ouverture)

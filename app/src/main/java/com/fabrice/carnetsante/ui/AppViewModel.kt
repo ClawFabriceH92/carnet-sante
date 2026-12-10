@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.fabrice.carnetsante.data.ActeDentaire
 import com.fabrice.carnetsante.data.AppDb
 import com.fabrice.carnetsante.data.Dao
@@ -143,10 +144,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun supprimerPrelevement(id: Long) {
+        val app = getApplication<Application>()
         viewModelScope.launch {
-            dao.supprimerResultats(id)
-            dao.supprimerPrelevement(id)
-            rafraichirTendances()
+            val prelevement = dao.prelevementParId(id)
+            runCatching {
+                // Les deux DELETE doivent réussir ensemble : sinon un prélèvement
+                // sans résultats resterait et son sha256 bloquerait le réimport.
+                AppDb.get(app).withTransaction {
+                    dao.supprimerResultats(id)
+                    dao.supprimerPrelevement(id)
+                }
+            }.onSuccess {
+                // Le compte rendu complet ne doit pas rester sur le disque après
+                // la suppression, ni repartir dans la prochaine archive exportée.
+                prelevement?.fichier?.takeIf { it.isNotBlank() }?.let { nom ->
+                    val fichier = File(File(app.filesDir, "pdfs"), File(nom).name)
+                    if (fichier.exists() && !fichier.delete()) {
+                        message = "Prélèvement supprimé, mais le PDF n'a pas pu être effacé."
+                    }
+                }
+                rafraichirTendances()
+            }.onFailure {
+                message = "Suppression impossible : ${it.javaClass.simpleName}"
+            }
         }
     }
 
