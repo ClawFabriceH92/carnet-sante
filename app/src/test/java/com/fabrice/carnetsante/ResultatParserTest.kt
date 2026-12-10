@@ -122,6 +122,28 @@ class ResultatParserTest {
     }
 
     @Test
+    fun la_date_de_naissance_ne_devient_pas_la_date_du_prelevement() {
+        val texte = """
+            LABORATOIRE BIOGROUP
+            Patient : Jean DUPONT
+            Né(e) le 04/02/1968
+            Prélèvement du 12/11/2026 à 07h45
+            Hémoglobine (Hb) 14,2 g/dL 13,0 - 17,5
+        """.trimIndent()
+        assertEquals("2026-11-12", ResultatParser.extraire(texte).date)
+    }
+
+    @Test
+    fun sans_mot_cle_la_date_de_naissance_est_ecartee() {
+        val texte = """
+            Date de naissance : 04/02/1968
+            Compte rendu du 12/11/2026
+            Hémoglobine (Hb) 14,2 g/dL 13,0 - 17,5
+        """.trimIndent()
+        assertEquals("2026-11-12", ResultatParser.extraire(texte).date)
+    }
+
+    @Test
     fun affichage_francais() {
         assertEquals("14,2", ResultatParser.afficher(14.2))
         assertEquals("5", ResultatParser.afficher(5.0))
