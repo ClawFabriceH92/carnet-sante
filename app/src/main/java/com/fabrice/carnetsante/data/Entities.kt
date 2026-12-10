@@ -28,10 +28,18 @@ data class Resultat(
     val valeur: Double,
     val unite: String,
     val refMin: Double? = null,
-    val refMax: Double? = null
+    val refMax: Double? = null,
+    /** « < » ou « > » quand le laboratoire imprime une borne (« CRP < 0,5 »). */
+    val operateur: String? = null
 ) {
     val horsNorme: Boolean
-        get() = (refMin != null && valeur < refMin) || (refMax != null && valeur > refMax)
+        get() {
+            // Une valeur bornée n'est pas comparable à la borne du même côté :
+            // « < 0,5 » ne prouve pas que le résultat est sous le minimum.
+            if (refMin != null && operateur != "<" && valeur < refMin) return true
+            if (refMax != null && operateur != ">" && valeur > refMax) return true
+            return false
+        }
 }
 
 /** Une journée de données Garmin, via Health Connect. */
@@ -65,5 +73,6 @@ data class PointMesure(
     val date: String,
     val valeur: Double,
     val refMin: Double?,
-    val refMax: Double?
+    val refMax: Double?,
+    val operateur: String? = null
 )

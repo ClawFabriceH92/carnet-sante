@@ -12,7 +12,8 @@ data class Tendance(
     val ecart: Double? get() = if (dernier != null && precedent != null) dernier!!.valeur - precedent!!.valeur else null
     val horsNorme: Boolean
         get() = dernier?.let { p ->
-            (p.refMin != null && p.valeur < p.refMin) || (p.refMax != null && p.valeur > p.refMax)
+            (p.refMin != null && p.operateur != "<" && p.valeur < p.refMin) ||
+                (p.refMax != null && p.operateur != ">" && p.valeur > p.refMax)
         } ?: false
 }
 
@@ -28,7 +29,7 @@ object Tendances {
         for (p in prelevements) {
             for (r in dao.resultatsDe(p.id)) {
                 parCode.getOrPut(r.code) { mutableListOf() }
-                    .add(PointMesure(p.date, r.valeur, r.refMin, r.refMax))
+                    .add(PointMesure(p.date, r.valeur, r.refMin, r.refMax, r.operateur))
                 noms[r.code] = r.nom to r.unite
             }
         }

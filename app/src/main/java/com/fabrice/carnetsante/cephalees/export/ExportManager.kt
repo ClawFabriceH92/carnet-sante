@@ -56,28 +56,30 @@ object ExportManager {
             val debut = Instant.ofEpochMilli(c.debutLe).atZone(zone)
             val fin = c.finLe?.let { Instant.ofEpochMilli(it).atZone(zone) }
             val duree = Temps.dureeHeures(c.debutLe, c.finLe, System.currentTimeMillis())
-            lignes += listOf(
-                debut.toLocalDate().toString(),
-                debut.toLocalTime().format(HEURE),
-                fin?.toLocalDate()?.toString() ?: "",
-                fin?.toLocalTime()?.format(HEURE) ?: "",
-                duree.toString(),
-                if (Temps.depasseSoiree(c.debutLe, c.finLe, System.currentTimeMillis(), zone)) "oui" else "non",
-                c.niveau.toString(),
-                c.sommeil,
-                c.reveils.toString(),
-                c.declencheurs.replace(Crise.SEPARATEUR, " | "),
-                c.repas.replace(Crise.SEPARATEUR, " | "),
-                c.symptomes.replace(Crise.SEPARATEUR, " | "),
-                c.localisations.replace(Crise.SEPARATEUR, " | "),
-                c.medicament.orEmpty(),
-                c.efficacite.orEmpty(),
-                c.commentaire.replace("\n", " ").replace(";", ","),
-                c.efferalganPrises.toString(),
-                c.efferalganMg.toString(),
-                c.ibuprofenePrises.toString(),
-                c.ibuprofeneMg.toString(),
-            ).joinToString(";")
+            lignes += com.fabrice.carnetsante.util.Csv.ligne(
+                listOf(
+                    debut.toLocalDate().toString(),
+                    debut.toLocalTime().format(HEURE),
+                    fin?.toLocalDate()?.toString() ?: "",
+                    fin?.toLocalTime()?.format(HEURE) ?: "",
+                    duree.toString(),
+                    if (Temps.depasseSoiree(c.debutLe, c.finLe, System.currentTimeMillis(), zone)) "oui" else "non",
+                    c.niveau.toString(),
+                    c.sommeil,
+                    c.reveils.toString(),
+                    c.declencheurs.replace(Crise.SEPARATEUR, " | "),
+                    c.repas.replace(Crise.SEPARATEUR, " | "),
+                    c.symptomes.replace(Crise.SEPARATEUR, " | "),
+                    c.localisations.replace(Crise.SEPARATEUR, " | "),
+                    c.medicament.orEmpty(),
+                    c.efficacite.orEmpty(),
+                    c.commentaire,
+                    c.efferalganPrises.toString(),
+                    c.efferalganMg.toString(),
+                    c.ibuprofenePrises.toString(),
+                    c.ibuprofeneMg.toString(),
+                )
+            )
         }
         return lignes.joinToString("\r\n")
     }

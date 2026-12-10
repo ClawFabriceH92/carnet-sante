@@ -113,7 +113,8 @@ object Repo {
                     valeur = it.valeur,
                     unite = it.unite,
                     refMin = it.refMin,
-                    refMax = it.refMax
+                    refMax = it.refMax,
+                    operateur = it.operateur
                 )
             }
             dao.insererResultats(resultats + calculer(resultats, id))
@@ -135,13 +136,25 @@ object Repo {
         val gly = parCode["GLY"]
         val ins = parCode["INS"]
         if (gly != null && ins != null) {
-            // HOMA-IR = glycémie (mmol/L) x insuline (µUI/mL) / 22,5
-            val mmol = gly.valeur * 5.55
-            val homa = Math.round(mmol * ins.valeur / 22.5 * 100.0) / 100.0
-            sortie += Resultat(
-                prelevementId = prelevementId, code = "HOMA", nom = "HOMA-IR",
-                valeur = homa, unite = "index", refMin = null, refMax = 2.4
-            )
+            // HOMA-IR = glycémie (mmol/L) x insuline (µUI/mL) / 22,5. Le laboratoire
+            // peut imprimer la glycémie en g/L, mmol/L ou mg/dL : on convertit selon
+            // l'unité lue, et on ne calcule rien si elle est inconnue.
+            val mmol = when (gly.unite.trim().lowercase()) {
+                "g/l" -> gly.valeur * 5.55
+                "g/dl" -> gly.valeur * 10 * 5.55
+                "mmol/l" -> gly.valeur
+                "mg/dl" -> gly.valeur / 18.0
+                else -> null
+            }
+            if (mmol != null) {
+                val homa = Math.round(mmol * ins.valeur / 22.5 * 100.0) / 100.0
+                // Pas de borne « laboratoire » : 2,4 est un repère de littérature,
+                // pas une norme imprimée sur le compte rendu.
+                sortie += Resultat(
+                    prelevementId = prelevementId, code = "HOMA", nom = "HOMA-IR",
+                    valeur = homa, unite = "index", refMin = null, refMax = null
+                )
+            }
         }
         val ct = parCode["CT"]
         val hdl = parCode["HDL"]
@@ -149,7 +162,7 @@ object Repo {
             val nonHdl = Math.round((ct.valeur - hdl.valeur) * 100.0) / 100.0
             sortie += Resultat(
                 prelevementId = prelevementId, code = "NONHDL", nom = "Cholestérol non-HDL",
-                valeur = nonHdl, unite = "g/L", refMin = null, refMax = 1.3
+                valeur = nonHdl, unite = "g/L", refMin = null, refMax = null
             )
         }
         return sortie
@@ -159,16 +172,20 @@ object Repo {
     suspend fun exporterCsv(dao: Dao): String {
         val prelevements = dao.prelevementsOnce()
         val sb = StringBuilder("\uFEFF")
-        sb.append("date;laboratoire;analyse;code;valeur;unite;min;max;hors_norme\n")
+        sb.append("date;laboratoire;analyse;code;valeur;operateur;unite;min;max;hors_norme\n")
         for (p in prelevements) {
             for (r in dao.resultatsDe(p.id)) {
-                sb.append(listOf(
-                    p.date, p.labo, r.nom, r.code,
-                    ResultatParser.afficher(r.valeur), r.unite,
-                    r.refMin?.let { ResultatParser.afficher(it) }.orEmpty(),
-                    r.refMax?.let { ResultatParser.afficher(it) }.orEmpty(),
-                    if (r.horsNorme) "oui" else "non"
-                ).joinToString(";"))
+                sb.append(
+                    com.fabrice.carnetsante.util.Csv.ligne(
+                        listOf(
+                            p.date, p.labo, r.nom, r.code,
+                            ResultatParser.afficher(r.valeur), r.operateur.orEmpty(), r.unite,
+                            r.refMin?.let { ResultatParser.afficher(it) }.orEmpty(),
+                            r.refMax?.let { ResultatParser.afficher(it) }.orEmpty(),
+                            if (r.horsNorme) "oui" else "non"
+                        )
+                    )
+                )
                 sb.append('\n')
             }
         }
@@ -215,6 +232,7 @@ object Repo {
                     JSONObject()
                         .put("code", r.code).put("nom", r.nom)
                         .put("valeur", r.valeur).put("unite", r.unite)
+                        .put("operateur", r.operateur ?: JSONObject.NULL)
                         .put("min", r.refMin ?: JSONObject.NULL)
                         .put("max", r.refMax ?: JSONObject.NULL)
                 )
@@ -327,7 +345,8 @@ object Repo {
                         valeur = r.optDouble("valeur", 0.0),
                         unite = r.optString("unite"),
                         refMin = if (r.isNull("min")) null else r.optDouble("min"),
-                        refMax = if (r.isNull("max")) null else r.optDouble("max")
+                        refMax = if (r.isNull("max")) null else r.optDouble("max"),
+                        operateur = if (r.isNull("operateur")) null else r.optString("operateur").ifBlank { null }
                     )
                 }
                 dao.insererResultats(liste)

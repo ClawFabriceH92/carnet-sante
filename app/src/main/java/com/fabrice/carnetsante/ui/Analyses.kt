@@ -163,7 +163,7 @@ private fun DetailPrelevement(vm: AppViewModel, p: Prelevement, onRetour: () -> 
                         }
                     }
                     Text(
-                        "${ResultatParser.afficher(r.valeur)} ${r.unite}",
+                        "${r.operateur?.let { "$it " }.orEmpty()}${ResultatParser.afficher(r.valeur)} ${r.unite}",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = teinte
@@ -225,7 +225,7 @@ private fun CarteTendance(t: Tendance) {
                 }
             }
             Text(
-                "${ResultatParser.afficher(t.dernier!!.valeur)} ${t.unite}",
+                "${t.dernier?.operateur?.let { "$it " }.orEmpty()}${ResultatParser.afficher(t.dernier!!.valeur)} ${t.unite}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = if (t.horsNorme) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
