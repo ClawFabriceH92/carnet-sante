@@ -62,4 +62,35 @@ class CephaleesTest {
         assertEquals(listOf("nausée", "lumère"), c.liste("symptomes"))
         assertTrue(c.aPrisQuelqueChose)
     }
+
+    @Test
+    fun une_crise_future_ne_rend_pas_les_stats_negatives() {
+        val maintenant = ms(12, 12)
+        val future = Crise(
+            debutLe = ms(13, 9), niveau = 8,
+            sommeil = com.fabrice.carnetsante.cephalees.data.Referentiels.SOMMEIL_MOYEN,
+        )
+        val bilan = com.fabrice.carnetsante.cephalees.data.Stats.bilan(listOf(future), maintenant, zone)
+        assertEquals(30, bilan.joursSansDouleur)
+        assertEquals(0.0, bilan.intensiteMoyenne, 0.001)
+    }
+
+    @Test
+    fun les_declencheurs_ne_portent_que_sur_les_30_derniers_jours() {
+        val maintenant = ms(12, 12)
+        val ancienne = Crise(
+            debutLe = ms(12, 8) - 90L * 24 * 3600 * 1000, niveau = 5,
+            sommeil = com.fabrice.carnetsante.cephalees.data.Referentiels.SOMMEIL_MOYEN,
+            declencheurs = "Stress",
+        )
+        val recente = Crise(
+            debutLe = ms(12, 9), niveau = 5,
+            sommeil = com.fabrice.carnetsante.cephalees.data.Referentiels.SOMMEIL_MOYEN,
+            declencheurs = "Sommeil",
+        )
+        val bilan = com.fabrice.carnetsante.cephalees.data.Stats.bilan(
+            listOf(ancienne, recente), maintenant, zone
+        )
+        assertEquals(listOf("Sommeil"), bilan.declencheurs.map { it.libelle })
+    }
 }

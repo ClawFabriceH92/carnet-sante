@@ -46,6 +46,7 @@ import androidx.core.content.ContextCompat
 import com.fabrice.carnetsante.cephalees.data.Crise
 import com.fabrice.carnetsante.cephalees.data.Referentiels
 import com.fabrice.carnetsante.cephalees.util.Temps
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -149,7 +150,9 @@ fun EcranSaisie(
         // ---- quand
         Section("Quand", "heures pleines") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.modifier { it.copy(jour = it.jour.minusDays(1)) } }) {
+                TextButton(onClick = {
+                    vm.modifier { it.copy(jour = maxOf(it.jour.minusDays(1), LocalDate.now().minusYears(1))) }
+                }) {
                     Text("−", fontSize = 18.sp)
                 }
                 Text(
@@ -158,7 +161,9 @@ fun EcranSaisie(
                     fontSize = 14.sp,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { vm.modifier { it.copy(jour = it.jour.plusDays(1)) } }) {
+                TextButton(onClick = {
+                    vm.modifier { it.copy(jour = minOf(it.jour.plusDays(1), LocalDate.now())) }
+                }) {
                     Text("+", fontSize = 18.sp)
                 }
             }

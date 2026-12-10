@@ -279,6 +279,13 @@ fun ReglagesScreen(vm: AppViewModel) {
                     else -> {}
                 }
             }
+            (etatMaj as? UpdateManager.State.Available)?.let { e ->
+                TextButton(onClick = {
+                    Prefs.ignorerVersion(ctx, e.version)
+                    UpdateManager.dismiss()
+                    vm.message = "Version ${e.version} ignorée."
+                }) { Text("Ignorer cette version") }
+            }
         }
 
         Carte("Rapport de plantage") {

@@ -44,6 +44,7 @@ import com.fabrice.carnetsante.cephalees.data.Referentiels
 import com.fabrice.carnetsante.cephalees.export.ExportManager
 import com.fabrice.carnetsante.cephalees.export.ExportManager.SauvegardeCephalees
 import com.fabrice.carnetsante.cephalees.util.Temps
+import com.fabrice.carnetsante.security.Lock
 import com.fabrice.carnetsante.update.UpdateManager
 import java.time.Instant
 import java.time.ZoneId
@@ -329,7 +330,7 @@ fun EcranStats(crises: List<Crise>) {
                     LigneStat(it.libelle, "${it.pourcentage} %", detail = "n=${it.effectif}")
                 }
                 Text(
-                    "Pourcentage calculé sur ${crises.size} crises saisies.",
+                    "Pourcentage calculé sur les crises des 30 derniers jours.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -342,7 +343,7 @@ fun EcranStats(crises: List<Crise>) {
             } else {
                 bilan.repas.forEach { LigneStat(it.libelle, "${it.pourcentage} %", detail = "n=${it.effectif}") }
                 Text(
-                    "Pourcentage calculé sur ${crises.size} crises saisies.",
+                    "Pourcentage calculé sur les crises des 30 derniers jours.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -401,7 +402,7 @@ fun DialogueRestauration(
 @Composable
 fun EcranExport(vm: CriseViewModel, crises: List<Crise>) {
     val contexte = LocalContext.current
-    var verrouillage by remember { mutableStateOf(vm.reglages.verrouillageBiometrique) }
+    var verrouillage by remember { mutableStateOf(Lock.biometrieActive(contexte)) }
     var auto by remember { mutableStateOf(vm.reglages.sauvegardeAutomatique) }
     var aRestaurer by remember { mutableStateOf<SauvegardeCephalees?>(null) }
     val etatMaj by UpdateManager.state.collectAsState()
@@ -453,16 +454,18 @@ fun EcranExport(vm: CriseViewModel, crises: List<Crise>) {
                 Column(Modifier.weight(1f)) {
                     Text("Verrouillage biométrique", fontSize = 12.5.sp)
                     Text(
-                        "empreinte à l'ouverture de l'app",
+                        if (Lock.pinDefini(contexte)) "empreinte à l'ouverture de l'app"
+                        else "définis d'abord un code dans Réglages > Sécurité",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(
                     checked = verrouillage,
+                    enabled = Lock.pinDefini(contexte),
                     onCheckedChange = {
                         verrouillage = it
-                        vm.reglages.verrouillageBiometrique = it
+                        Lock.reglerBiometrie(contexte, it)
                     },
                 )
             }
