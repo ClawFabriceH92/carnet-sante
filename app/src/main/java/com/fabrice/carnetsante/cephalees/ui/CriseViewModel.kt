@@ -201,18 +201,23 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
                 message = "Aucune crise à exporter"
                 return@launch
             }
-            if (sortie == Sortie.JSON && liste.isEmpty() && addictions.value.isEmpty()) {
-                message = "Aucune donnée à exporter"
-                return@launch
-            }
             val resultat = withContext(Dispatchers.IO) {
                 runCatching {
                     when (sortie) {
                         Sortie.CSV -> ExportManager.csv(app, liste)
-                        Sortie.JSON -> ExportManager.json(
-                            app, liste, addictions.value, rechutes.value
-                        )
                         Sortie.PDF -> ExportManager.pdf(app, liste, Stats.bilan(liste))
+                        Sortie.JSON -> {
+                            // Les Flow d'addictions ne sont collectés que par l'onglet
+                            // Addictions : on relit la base pour que « sauvegarde
+                            // complète » le soit vraiment.
+                            val crises = dao.toutesMaintenant()
+                            val addictions = daoAddictions.toutesMaintenant()
+                            val rechutes = daoAddictions.rechutesMaintenant()
+                            if (crises.isEmpty() && addictions.isEmpty()) {
+                                error("Aucune donnée à exporter")
+                            }
+                            ExportManager.json(app, crises, addictions, rechutes)
+                        }
                     }
                 }
             }
@@ -253,12 +258,17 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
             val resultat = runCatching {
                 withContext(Dispatchers.IO) {
                     val db = AppDb.get(app)
+                    // Lu depuis la base, pas depuis les Flow : restaurer depuis
+                    // Réglages ne collecte pas crises.value (initialement vide).
+                    val crisesActuelles = dao.toutesMaintenant()
+                    val addictionsActuelles = daoAddictions.toutesMaintenant()
+                    val rechutesActuelles = daoAddictions.rechutesMaintenant()
                     // Filet de sécurité : l'état remplacé reste relisible un moment.
                     val secours = ExportManager.json(
-                        app, crises.value, addictions.value, rechutes.value
+                        app, crisesActuelles, addictionsActuelles, rechutesActuelles
                     )
+                    Rappels.annulerTous(app, crisesActuelles.map { it.id })
                     db.withTransaction {
-                        Rappels.annulerTous(app, crises.value.map { it.id })
                         dao.toutSupprimer()
                         dao.insererTout(sauvegarde.crises.map { it.copy(id = 0) })
 
@@ -266,8 +276,11 @@ class CriseViewModel(application: Application) : AndroidViewModel(application) {
                             daoAddictions.viderRechutes()
                             daoAddictions.toutSupprimer()
                             val correspondance = mutableMapOf<Long, Long>()
-                            sauvegarde.addictions.forEach { a ->
-                                correspondance[a.id] = daoAddictions.ajouter(a.copy(id = 0))
+                            sauvegarde.addictions.forEachIndexed { index, a ->
+                                // Deux addictions sans identifiant (fichier fabriqué à la
+                                // main) ne doivent pas s'écraser dans la table.
+                                val cle = if (a.id != 0L) a.id else -(index + 1).toLong()
+                                correspondance[cle] = daoAddictions.ajouter(a.copy(id = 0))
                             }
                             val rechutes = sauvegarde.rechutes.orEmpty()
                                 .filter { it.addictionId in correspondance }
