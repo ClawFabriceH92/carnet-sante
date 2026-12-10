@@ -41,7 +41,10 @@ import androidx.compose.ui.unit.sp
 import com.fabrice.carnetsante.BuildConfig
 import com.fabrice.carnetsante.cephalees.data.Crise
 import com.fabrice.carnetsante.cephalees.data.Referentiels
+import com.fabrice.carnetsante.cephalees.export.ExportManager
+import com.fabrice.carnetsante.cephalees.export.ExportManager.SauvegardeCephalees
 import com.fabrice.carnetsante.cephalees.util.Temps
+import com.fabrice.carnetsante.security.Lock
 import com.fabrice.carnetsante.update.UpdateManager
 import java.time.Instant
 import java.time.ZoneId
@@ -327,7 +330,7 @@ fun EcranStats(crises: List<Crise>) {
                     LigneStat(it.libelle, "${it.pourcentage} %", detail = "n=${it.effectif}")
                 }
                 Text(
-                    "Pourcentage calculé sur ${crises.size} crises saisies.",
+                    "Pourcentage calculé sur les crises des 30 derniers jours.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -340,7 +343,7 @@ fun EcranStats(crises: List<Crise>) {
             } else {
                 bilan.repas.forEach { LigneStat(it.libelle, "${it.pourcentage} %", detail = "n=${it.effectif}") }
                 Text(
-                    "Pourcentage calculé sur ${crises.size} crises saisies.",
+                    "Pourcentage calculé sur les crises des 30 derniers jours.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -351,11 +354,57 @@ fun EcranStats(crises: List<Crise>) {
 
 // ----------------------------------------------------------------- export
 
+/**
+ * Confirmation avant restauration : l'opération remplace l'historique, elle ne
+ * fusionne rien. Affiche les volumes des deux côtés avant d'agir.
+ */
+@Composable
+fun DialogueRestauration(
+    sauvegarde: SauvegardeCephalees?,
+    crisesActuelles: Int,
+    addictionsActuelles: Int,
+    onAnnuler: () -> Unit,
+    onConfirmer: (SauvegardeCephalees) -> Unit,
+) {
+    if (sauvegarde == null) return
+    val remplaceAddictions = sauvegarde.addictions != null
+    AlertDialog(
+        onDismissRequest = onAnnuler,
+        title = { Text("Remplacer l'historique ?") },
+        text = {
+            Text(
+                buildString {
+                    append("Cette sauvegarde contient ${sauvegarde.crises.size} crise(s)")
+                    if (remplaceAddictions) {
+                        append(" et ${sauvegarde.addictions!!.size} addiction(s)")
+                        append(" (${sauvegarde.rechutes.orEmpty().size} rechute(s))")
+                    }
+                    append(".")
+                    append("\n\nVos $crisesActuelles crise(s) actuelle(s)")
+                    if (remplaceAddictions) append(" et vos $addictionsActuelles addiction(s)")
+                    append(" seront remplacées, pas fusionnées.")
+                    if (!remplaceAddictions) {
+                        append("\nCette sauvegarde est une ancienne version : vos addictions ne seront pas modifiées.")
+                    }
+                    append("\n\nL'état actuel est conservé dans le cache avant le remplacement.")
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirmer(sauvegarde) }) {
+                Text("Remplacer", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onAnnuler) { Text("Annuler") } },
+    )
+}
+
 @Composable
 fun EcranExport(vm: CriseViewModel, crises: List<Crise>) {
     val contexte = LocalContext.current
-    var verrouillage by remember { mutableStateOf(vm.reglages.verrouillageBiometrique) }
+    var verrouillage by remember { mutableStateOf(Lock.biometrieActive(contexte)) }
     var auto by remember { mutableStateOf(vm.reglages.sauvegardeAutomatique) }
+    var aRestaurer by remember { mutableStateOf<SauvegardeCephalees?>(null) }
     val etatMaj by UpdateManager.state.collectAsState()
 
     val lecteur = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -363,7 +412,13 @@ fun EcranExport(vm: CriseViewModel, crises: List<Crise>) {
             val texte = runCatching {
                 contexte.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
-            if (texte != null) vm.restaurer(texte) else vm.message = "Fichier illisible"
+            if (texte == null) {
+                vm.message = "Fichier illisible"
+            } else {
+                runCatching { ExportManager.lireJson(texte) }
+                    .onSuccess { aRestaurer = it }
+                    .onFailure { vm.message = "Sauvegarde illisible : ${it.message}" }
+            }
         }
     }
 
@@ -399,16 +454,18 @@ fun EcranExport(vm: CriseViewModel, crises: List<Crise>) {
                 Column(Modifier.weight(1f)) {
                     Text("Verrouillage biométrique", fontSize = 12.5.sp)
                     Text(
-                        "empreinte à l'ouverture de l'app",
+                        if (Lock.pinDefini(contexte)) "empreinte à l'ouverture de l'app"
+                        else "définis d'abord un code dans Réglages > Sécurité",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(
                     checked = verrouillage,
+                    enabled = Lock.pinDefini(contexte),
                     onCheckedChange = {
                         verrouillage = it
-                        vm.reglages.verrouillageBiometrique = it
+                        Lock.reglerBiometrie(contexte, it)
                     },
                 )
             }
@@ -454,4 +511,15 @@ fun EcranExport(vm: CriseViewModel, crises: List<Crise>) {
         Spacer(Modifier.height(10.dp))
         Text("${crises.size} crises enregistrées", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+
+    DialogueRestauration(
+        sauvegarde = aRestaurer,
+        crisesActuelles = crises.size,
+        addictionsActuelles = vm.addictions.value.size,
+        onAnnuler = { aRestaurer = null },
+        onConfirmer = {
+            aRestaurer = null
+            vm.restaurer(it)
+        },
+    )
 }

@@ -43,7 +43,10 @@ import com.fabrice.carnetsante.util.Prefs
 @Composable
 fun Racine() {
     val contexte = LocalContext.current
-    var deverrouille by rememberSaveable { mutableStateOf(!Lock.pinDefini(contexte)) }
+    // Volontairement non sauvegardé : après une mort de processus, l'état restauré
+    // ne doit jamais rouvrir l'app sans PIN. ON_STOP repasse à false, mais Android
+    // appelle onSaveInstanceState avant onStop.
+    var deverrouille by remember { mutableStateOf(!Lock.pinDefini(contexte)) }
     val proprietaire = LocalLifecycleOwner.current
 
     // Verrouillage automatique dès que l'app passe en arrière-plan.

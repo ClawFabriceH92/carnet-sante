@@ -37,6 +37,8 @@ object UpdateChecker {
         val version: String,
         val apkUrl: String,
         val notes: String = "",
+        /** Empreinte publiée dans version.json ; null pour un manifeste ancien. */
+        val sha256: String? = null,
     )
 
     /** Three outcomes: available, up to date, or "could not ask". */
@@ -114,9 +116,17 @@ object UpdateChecker {
     internal fun parseManifest(body: String, installed: String): CheckResult? {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         val version = extractVersion(json.optString("version", "")) ?: return null
-        val apkUrl = json.optString("apk", "").ifBlank { APK_URL }
+        val publiee = json.optString("apk", "").ifBlank { APK_URL }
+        // L'URL vient d'un fichier distant : on n'accepte que le dépôt officiel,
+        // pour qu'un manifeste compromis ne puisse pas pointer ailleurs.
+        val apkUrl = if (publiee.startsWith("https://github.com/$REPO/")) publiee else APK_URL
         return if (compareVersions(version, installed) > 0) {
-            CheckResult.Available(UpdateInfo(version, apkUrl, json.optString("notes", "")))
+            CheckResult.Available(
+                UpdateInfo(
+                    version, apkUrl, json.optString("notes", ""),
+                    json.optString("sha256", "").takeIf { it.isNotBlank() },
+                )
+            )
         } else {
             CheckResult.UpToDate
         }

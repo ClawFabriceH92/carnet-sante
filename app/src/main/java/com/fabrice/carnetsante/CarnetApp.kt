@@ -19,7 +19,8 @@ class CarnetApp : Application() {
                 val texte = java.io.StringWriter().also { flux ->
                     erreur.printStackTrace(PrintWriter(flux))
                 }.toString()
-                File(filesDir, "dernier-plantage.txt").writeText(
+                val dossier = File(filesDir, "export").apply { mkdirs() }
+                File(dossier, "dernier-plantage.txt").writeText(
                     "Carnet Santé ${BuildConfig.VERSION_NAME}\n" +
                         "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n\n" +
                         texte

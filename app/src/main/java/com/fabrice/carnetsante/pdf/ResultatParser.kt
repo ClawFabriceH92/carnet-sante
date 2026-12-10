@@ -154,13 +154,40 @@ object ResultatParser {
         )
     }
 
+    private val MOTS_PRELEVEMENT = listOf(
+        "prelevement", "preleve", "recueil", "examen du", "date du", "realise le"
+    )
+
+    /**
+     * Date du prélèvement, pas la première date du document. Un compte rendu
+     * commence souvent par la date de naissance du patient : la chercher dans une
+     * fenêtre autour d'un mot-clé de prélèvement, puis écarter les dates de
+     * naissance, évite de dater toutes les analyses de 1968.
+     */
     fun date(texte: String): String {
         val norm = normaliser(texte)
-        val candidats = DATE.findAll(norm).map { it.value }.toList()
-        for (c in candidats) {
-            val iso = versIso(c)
-            if (iso != null) return iso
+        val candidats = DATE.findAll(norm)
+            .mapNotNull { c -> versIso(c.value)?.let { it to c.range } }
+            .toList()
+
+        fun estDateDeNaissance(plage: IntRange): Boolean {
+            val avant = norm.substring(maxOf(0, plage.first - 32), plage.first)
+            return avant.contains("naissance") || avant.contains("ne(e) le") ||
+                avant.contains("ne le") || avant.contains("nee le")
         }
+
+        candidats.firstOrNull { (_, plage) ->
+            if (estDateDeNaissance(plage)) return@firstOrNull false
+            val fenetre = norm.substring(
+                maxOf(0, plage.first - 48),
+                minOf(norm.length, plage.last + 48),
+            )
+            MOTS_PRELEVEMENT.any { fenetre.contains(it) }
+        }?.let { return it.first }
+
+        candidats.firstOrNull { (_, plage) -> !estDateDeNaissance(plage) }
+            ?.let { return it.first }
+
         return LocalDate.now().toString()
     }
 

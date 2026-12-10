@@ -1,5 +1,11 @@
 package com.fabrice.carnetsante.cephalees.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,12 +38,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.fabrice.carnetsante.cephalees.data.Crise
 import com.fabrice.carnetsante.cephalees.data.Referentiels
 import com.fabrice.carnetsante.cephalees.util.Temps
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -51,6 +60,19 @@ fun EcranSaisie(
     val f = vm.formulaire
     var details by remember { mutableStateOf(false) }
     val zone = java.time.ZoneId.systemDefault()
+    val contexte = LocalContext.current
+    var notificationsOk by remember { mutableStateOf(notificationsAutorisees(contexte)) }
+    val demanderNotifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { accordee -> notificationsOk = accordee }
+
+    fun demarrerCrise() {
+        // Sans POST_NOTIFICATIONS, le rappel du lendemain ne s'affiche jamais.
+        if (!notificationsOk) {
+            demanderNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        vm.demarrerMaintenant()
+    }
 
     Column(
         Modifier
@@ -112,14 +134,25 @@ fun EcranSaisie(
             }
             Spacer(Modifier.height(10.dp))
         } else {
-            BoutonPrincipal("Démarrer une crise maintenant") { vm.demarrerMaintenant() }
+            BoutonPrincipal("Démarrer une crise maintenant") { demarrerCrise() }
+            if (!notificationsOk) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Rappel du lendemain désactivé : autorise les notifications pour que l'app " +
+                        "te demande si la crise est terminée.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(10.dp))
         }
 
         // ---- quand
         Section("Quand", "heures pleines") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.modifier { it.copy(jour = it.jour.minusDays(1)) } }) {
+                TextButton(onClick = {
+                    vm.modifier { it.copy(jour = maxOf(it.jour.minusDays(1), LocalDate.now().minusYears(1))) }
+                }) {
                     Text("−", fontSize = 18.sp)
                 }
                 Text(
@@ -128,7 +161,9 @@ fun EcranSaisie(
                     fontSize = 14.sp,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { vm.modifier { it.copy(jour = it.jour.plusDays(1)) } }) {
+                TextButton(onClick = {
+                    vm.modifier { it.copy(jour = minOf(it.jour.plusDays(1), LocalDate.now())) }
+                }) {
                     Text("+", fontSize = 18.sp)
                 }
             }
@@ -359,6 +394,12 @@ fun SelecteurHeure(libelle: String, heure: Int, actif: Boolean = true, onChoix: 
         }
     }
 }
+
+private fun notificationsAutorisees(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
 
 /**
  * Une molécule : nombre de prises et dosage unitaire. Deux taps suffisent en

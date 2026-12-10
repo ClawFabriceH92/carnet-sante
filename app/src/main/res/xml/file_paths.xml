@@ -5,5 +5,4 @@
     <files-path name="export" path="export/" />
     <files-path name="pdfs" path="pdfs/" />
     <cache-path name="exports" path="exports/" />
-    <cache-path name="tmp" path="." />
 </paths>

@@ -18,12 +18,14 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -131,6 +133,7 @@ private fun ListePrelevements(vm: AppViewModel, onOuvrir: (Prelevement) -> Unit)
 @Composable
 private fun DetailPrelevement(vm: AppViewModel, p: Prelevement, onRetour: () -> Unit) {
     var resultats by remember { mutableStateOf<List<Resultat>>(emptyList()) }
+    var confirmation by remember { mutableStateOf(false) }
     LaunchedEffect(p.id) { resultats = vm.dao.resultatsDe(p.id) }
 
     Column(Modifier.fillMaxSize().padding(18.dp)) {
@@ -163,7 +166,7 @@ private fun DetailPrelevement(vm: AppViewModel, p: Prelevement, onRetour: () -> 
                         }
                     }
                     Text(
-                        "${ResultatParser.afficher(r.valeur)} ${r.unite}",
+                        "${r.operateur?.let { "$it " }.orEmpty()}${ResultatParser.afficher(r.valeur)} ${r.unite}",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = teinte
@@ -173,10 +176,7 @@ private fun DetailPrelevement(vm: AppViewModel, p: Prelevement, onRetour: () -> 
             item {
                 Spacer(Modifier.height(18.dp))
                 FilledTonalButton(
-                    onClick = {
-                        vm.supprimerPrelevement(p.id)
-                        onRetour()
-                    },
+                    onClick = { confirmation = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Outlined.Delete, null)
@@ -185,6 +185,29 @@ private fun DetailPrelevement(vm: AppViewModel, p: Prelevement, onRetour: () -> 
                 }
             }
         }
+    }
+
+    if (confirmation) {
+        AlertDialog(
+            onDismissRequest = { confirmation = false },
+            title = { Text("Supprimer ce prélèvement ?") },
+            text = {
+                Text(
+                    "Les ${resultats.size} analyses et le compte rendu PDF du " +
+                        "${ResultatParser.afficherDate(p.date)} seront définitivement supprimés.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmation = false
+                    vm.supprimerPrelevement(p.id)
+                    onRetour()
+                }) { Text("Supprimer", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmation = false }) { Text("Annuler") }
+            },
+        )
     }
 }
 
@@ -225,7 +248,7 @@ private fun CarteTendance(t: Tendance) {
                 }
             }
             Text(
-                "${ResultatParser.afficher(t.dernier!!.valeur)} ${t.unite}",
+                "${t.dernier?.operateur?.let { "$it " }.orEmpty()}${ResultatParser.afficher(t.dernier!!.valeur)} ${t.unite}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = if (t.horsNorme) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface

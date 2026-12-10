@@ -54,7 +54,11 @@ object Stats {
             j.year == aujourdHui.year && j.monthValue == aujourdHui.monthValue
         }
         val debut30 = aujourdHui.minusDays(29)
-        val sur30 = crises.filter { !jourDe(it).isBefore(debut30) }
+        // Une date future (saisie erronée) ne doit ni entrer dans les 30 jours ni
+        // rendre le nombre de jours sans douleur négatif.
+        val sur30 = crises.filter {
+            !jourDe(it).isBefore(debut30) && !jourDe(it).isAfter(aujourdHui)
+        }
 
         val intensite = if (sur30.isEmpty()) 0.0 else sur30.sumOf { it.niveau }.toDouble() / sur30.size
         val duree = if (sur30.isEmpty()) 0.0 else
@@ -113,8 +117,8 @@ object Stats {
             prisesMois = prises,
             mgMois = mg,
             seuilMedicaments = seuil,
-            declencheurs = frequences(crises) { Crise.decouper(it.declencheurs) },
-            repas = frequences(crises) { Crise.decouper(it.repas) },
+            declencheurs = frequences(sur30) { Crise.decouper(it.declencheurs) },
+            repas = frequences(sur30) { Crise.decouper(it.repas) },
         )
     }
 

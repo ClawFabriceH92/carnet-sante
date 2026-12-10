@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.fabrice.carnetsante.data.ActeDentaire
 import com.fabrice.carnetsante.data.AppDb
 import com.fabrice.carnetsante.data.Dao
@@ -15,11 +16,13 @@ import com.fabrice.carnetsante.data.Repo
 import com.fabrice.carnetsante.data.Tendance
 import com.fabrice.carnetsante.data.Tendances
 import com.fabrice.carnetsante.health.HealthSync
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -93,18 +96,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun exporterArchive(onFichier: (File) -> Unit) {
         occupe = true
         viewModelScope.launch {
-            val f = Repo.exporterArchive(getApplication(), dao)
-            occupe = false
-            onFichier(f)
+            try {
+                val f = Repo.exporterArchive(getApplication(), dao)
+                onFichier(f)
+            } catch (e: Exception) {
+                // Sans ce filet, une erreur d'écriture laissait occupe = true et
+                // bloquait tous les exports jusqu'au redémarrage.
+                message = "Export impossible : ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                occupe = false
+            }
         }
     }
 
     fun exporterCsv(onFichier: (File) -> Unit) {
         viewModelScope.launch {
-            val texte = Repo.exporterCsv(dao)
-            val f = File(getApplication<Application>().cacheDir, "analyses-${java.time.LocalDate.now()}.csv")
-            f.writeText(texte)
-            onFichier(f)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val texte = Repo.exporterCsv(dao)
+                    val dossier = File(getApplication<Application>().cacheDir, "exports").apply { mkdirs() }
+                    val f = File(dossier, "analyses-${java.time.LocalDate.now()}.csv")
+                    f.writeText(texte)
+                    f
+                }
+            }.onSuccess(onFichier)
+                .onFailure { message = "Export CSV impossible : ${it.message ?: it.javaClass.simpleName}" }
         }
     }
 
@@ -143,10 +159,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun supprimerPrelevement(id: Long) {
+        val app = getApplication<Application>()
         viewModelScope.launch {
-            dao.supprimerResultats(id)
-            dao.supprimerPrelevement(id)
-            rafraichirTendances()
+            val prelevement = dao.prelevementParId(id)
+            runCatching {
+                // Les deux DELETE doivent réussir ensemble : sinon un prélèvement
+                // sans résultats resterait et son sha256 bloquerait le réimport.
+                AppDb.get(app).withTransaction {
+                    dao.supprimerResultats(id)
+                    dao.supprimerPrelevement(id)
+                }
+            }.onSuccess {
+                // Le compte rendu complet ne doit pas rester sur le disque après
+                // la suppression, ni repartir dans la prochaine archive exportée.
+                prelevement?.fichier?.takeIf { it.isNotBlank() }?.let { nom ->
+                    val fichier = File(File(app.filesDir, "pdfs"), File(nom).name)
+                    if (fichier.exists() && !fichier.delete()) {
+                        message = "Prélèvement supprimé, mais le PDF n'a pas pu être effacé."
+                    }
+                }
+                rafraichirTendances()
+            }.onFailure {
+                message = "Suppression impossible : ${it.javaClass.simpleName}"
+            }
         }
     }
 

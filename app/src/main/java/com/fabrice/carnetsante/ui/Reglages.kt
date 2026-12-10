@@ -37,7 +37,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import com.fabrice.carnetsante.BuildConfig
+import com.fabrice.carnetsante.cephalees.export.ExportManager
+import com.fabrice.carnetsante.cephalees.export.ExportManager.SauvegardeCephalees
 import com.fabrice.carnetsante.cephalees.ui.CriseViewModel
+import com.fabrice.carnetsante.cephalees.ui.DialogueRestauration
 import com.fabrice.carnetsante.data.Sauvegarde
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
@@ -61,6 +64,7 @@ fun ReglagesScreen(vm: AppViewModel) {
         mutableStateOf(Prefs.anneeNaissance(ctx).takeIf { it > 1900 }?.toString() ?: "")
     }
     var dialoguePin by remember { mutableStateOf(false) }
+    var aRestaurer by remember { mutableStateOf<SauvegardeCephalees?>(null) }
     var biométrie by remember { mutableStateOf(Lock.biometrieActive(ctx)) }
     val etatMaj by UpdateManager.state.collectAsStateWithLifecycle()
 
@@ -71,8 +75,9 @@ fun ReglagesScreen(vm: AppViewModel) {
             when (val type = Sauvegarde.classer(ctx, uri)) {
                 is Sauvegarde.Type.Analyses -> vm.importerArchive(uri)
                 is Sauvegarde.Type.Cephalees -> {
-                    vmCephalees.restaurer(type.json)
-                    vm.message = "Sauvegarde des maux de tête restaurée."
+                    runCatching { ExportManager.lireJson(type.json) }
+                        .onSuccess { aRestaurer = it }
+                        .onFailure { vm.message = "Sauvegarde illisible : ${it.message}" }
                 }
                 Sauvegarde.Type.Inconnu -> vm.message =
                     "Fichier non reconnu : ni une sauvegarde d'analyses, ni une sauvegarde des maux de tête."
@@ -274,10 +279,18 @@ fun ReglagesScreen(vm: AppViewModel) {
                     else -> {}
                 }
             }
+            (etatMaj as? UpdateManager.State.Available)?.let { e ->
+                TextButton(onClick = {
+                    Prefs.ignorerVersion(ctx, e.version)
+                    UpdateManager.dismiss()
+                    vm.message = "Version ${e.version} ignorée."
+                }) { Text("Ignorer cette version") }
+            }
         }
 
         Carte("Rapport de plantage") {
-            val fichier = java.io.File(ctx.filesDir, "dernier-plantage.txt")
+            val dossier = java.io.File(ctx.filesDir, "export")
+            val fichier = java.io.File(dossier, "dernier-plantage.txt")
             Text(
                 if (fichier.exists()) "Un plantage a été enregistré sur ce téléphone."
                 else "Aucun plantage enregistré.",
@@ -313,6 +326,23 @@ fun ReglagesScreen(vm: AppViewModel) {
         )
     }
 
+    DialogueRestauration(
+        sauvegarde = aRestaurer,
+        crisesActuelles = vmCephalees.crises.value.size,
+        addictionsActuelles = vmCephalees.addictions.value.size,
+        onAnnuler = { aRestaurer = null },
+        onConfirmer = { sauvegarde ->
+            aRestaurer = null
+            vmCephalees.restaurer(sauvegarde) { ok ->
+                vm.message = if (ok) {
+                    "Sauvegarde des maux de tête restaurée : ${sauvegarde.crises.size} crises."
+                } else {
+                    "Restauration des maux de tête impossible (voir l'onglet Suivi)."
+                }
+            }
+        },
+    )
+
     LaunchedEffect(Unit) { vm.verifierHealthConnect() }
 }
 
@@ -330,7 +360,7 @@ private fun DialoguePin(onFermer: () -> Unit, onValider: (String) -> Unit) {
                 OutlinedTextField(
                     value = premier,
                     onValueChange = { premier = it.filter { c -> c.isDigit() }.take(6) },
-                    label = { Text("Code (4 à 6 chiffres)") },
+                    label = { Text("Code (6 chiffres)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true
@@ -351,7 +381,7 @@ private fun DialoguePin(onFermer: () -> Unit, onValider: (String) -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 when {
-                    !Lock.pinValide(premier) -> erreur = "4 à 6 chiffres attendus."
+                    !Lock.pinValide(premier) -> erreur = "6 chiffres attendus."
                     premier != second -> erreur = "Les deux codes diffèrent."
                     else -> onValider(premier)
                 }

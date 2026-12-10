@@ -15,6 +15,9 @@ interface Dao {
     @Query("SELECT * FROM prelevements ORDER BY date DESC")
     suspend fun prelevementsOnce(): List<Prelevement>
 
+    @Query("SELECT * FROM prelevements WHERE id = :id")
+    suspend fun prelevementParId(id: Long): Prelevement?
+
     @Query("SELECT * FROM resultats WHERE prelevementId = :id ORDER BY nom")
     suspend fun resultatsDe(id: Long): List<Resultat>
 

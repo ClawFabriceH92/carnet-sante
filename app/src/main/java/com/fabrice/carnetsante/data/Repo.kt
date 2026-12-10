@@ -8,7 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.zip.ZipEntry
@@ -27,6 +29,41 @@ object Repo {
         val prelevementId: Long? = null,
         val nbResultats: Int = 0
     )
+
+    /** Plafonds de sécurité pour une archive reçue : ni zip bomb, ni milliers d'entrées. */
+    private const val ENTREES_MAX = 500
+    private const val TAILLE_JSON_MAX = 5L * 1024 * 1024
+    private const val TAILLE_PDF_MAX = 25L * 1024 * 1024
+
+    /**
+     * Destination d'une entrée « pdfs/… ». Le nom doit être un simple nom de
+     * fichier et le chemin canonique doit rester un enfant direct de [dossier] :
+     * une entrée « pdfs/../../shared_prefs/carnet-securite.xml » est refusée.
+     */
+    internal fun cheminPdf(dossier: File, nomEntree: String): File? {
+        val base = nomEntree.removePrefix("pdfs/")
+        if (base.isBlank() || base == "." || base == ".." ||
+            base.contains('/') || base.contains('\\')
+        ) return null
+        val racine = dossier.canonicalFile
+        val fichier = File(racine, base).canonicalFile
+        return if (fichier.parentFile == racine) fichier else null
+    }
+
+    /** Lit une entrée avec un plafond : [ZipInputStream] ne connaît pas la taille décompressée. */
+    private fun lireEntree(zip: ZipInputStream, max: Long): ByteArray {
+        val sortie = ByteArrayOutputStream()
+        val tampon = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val lus = zip.read(tampon)
+            if (lus < 0) break
+            total += lus
+            if (total > max) throw IOException("Entrée d'archive trop volumineuse")
+            sortie.write(tampon, 0, lus)
+        }
+        return sortie.toByteArray()
+    }
 
     private fun sha256(octets: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(octets).joinToString("") { "%02x".format(it) }
@@ -76,7 +113,8 @@ object Repo {
                     valeur = it.valeur,
                     unite = it.unite,
                     refMin = it.refMin,
-                    refMax = it.refMax
+                    refMax = it.refMax,
+                    operateur = it.operateur
                 )
             }
             dao.insererResultats(resultats + calculer(resultats, id))
@@ -98,13 +136,25 @@ object Repo {
         val gly = parCode["GLY"]
         val ins = parCode["INS"]
         if (gly != null && ins != null) {
-            // HOMA-IR = glycémie (mmol/L) x insuline (µUI/mL) / 22,5
-            val mmol = gly.valeur * 5.55
-            val homa = Math.round(mmol * ins.valeur / 22.5 * 100.0) / 100.0
-            sortie += Resultat(
-                prelevementId = prelevementId, code = "HOMA", nom = "HOMA-IR",
-                valeur = homa, unite = "index", refMin = null, refMax = 2.4
-            )
+            // HOMA-IR = glycémie (mmol/L) x insuline (µUI/mL) / 22,5. Le laboratoire
+            // peut imprimer la glycémie en g/L, mmol/L ou mg/dL : on convertit selon
+            // l'unité lue, et on ne calcule rien si elle est inconnue.
+            val mmol = when (gly.unite.trim().lowercase()) {
+                "g/l" -> gly.valeur * 5.55
+                "g/dl" -> gly.valeur * 10 * 5.55
+                "mmol/l" -> gly.valeur
+                "mg/dl" -> gly.valeur / 18.0
+                else -> null
+            }
+            if (mmol != null) {
+                val homa = Math.round(mmol * ins.valeur / 22.5 * 100.0) / 100.0
+                // Pas de borne « laboratoire » : 2,4 est un repère de littérature,
+                // pas une norme imprimée sur le compte rendu.
+                sortie += Resultat(
+                    prelevementId = prelevementId, code = "HOMA", nom = "HOMA-IR",
+                    valeur = homa, unite = "index", refMin = null, refMax = null
+                )
+            }
         }
         val ct = parCode["CT"]
         val hdl = parCode["HDL"]
@@ -112,7 +162,7 @@ object Repo {
             val nonHdl = Math.round((ct.valeur - hdl.valeur) * 100.0) / 100.0
             sortie += Resultat(
                 prelevementId = prelevementId, code = "NONHDL", nom = "Cholestérol non-HDL",
-                valeur = nonHdl, unite = "g/L", refMin = null, refMax = 1.3
+                valeur = nonHdl, unite = "g/L", refMin = null, refMax = null
             )
         }
         return sortie
@@ -122,16 +172,20 @@ object Repo {
     suspend fun exporterCsv(dao: Dao): String {
         val prelevements = dao.prelevementsOnce()
         val sb = StringBuilder("\uFEFF")
-        sb.append("date;laboratoire;analyse;code;valeur;unite;min;max;hors_norme\n")
+        sb.append("date;laboratoire;analyse;code;valeur;operateur;unite;min;max;hors_norme\n")
         for (p in prelevements) {
             for (r in dao.resultatsDe(p.id)) {
-                sb.append(listOf(
-                    p.date, p.labo, r.nom, r.code,
-                    ResultatParser.afficher(r.valeur), r.unite,
-                    r.refMin?.let { ResultatParser.afficher(it) }.orEmpty(),
-                    r.refMax?.let { ResultatParser.afficher(it) }.orEmpty(),
-                    if (r.horsNorme) "oui" else "non"
-                ).joinToString(";"))
+                sb.append(
+                    com.fabrice.carnetsante.util.Csv.ligne(
+                        listOf(
+                            p.date, p.labo, r.nom, r.code,
+                            ResultatParser.afficher(r.valeur), r.operateur.orEmpty(), r.unite,
+                            r.refMin?.let { ResultatParser.afficher(it) }.orEmpty(),
+                            r.refMax?.let { ResultatParser.afficher(it) }.orEmpty(),
+                            if (r.horsNorme) "oui" else "non"
+                        )
+                    )
+                )
                 sb.append('\n')
             }
         }
@@ -141,7 +195,13 @@ object Repo {
     /** Archive complète : donnees.json + pdfs/ + analyses.csv. */
     suspend fun exporterArchive(context: Context, dao: Dao): File =
         withContext(Dispatchers.IO) {
-            val fichier = File(context.cacheDir, "carnet-sante-${LocalDate.now()}.zip")
+            // Dans cacheDir/exports, seul dossier du cache déclaré au FileProvider.
+            val dossier = File(context.cacheDir, "exports").apply { mkdirs() }
+            dossier.listFiles { f -> f.name.startsWith("carnet-sante-") && f.extension == "zip" }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(1)
+                ?.forEach { it.delete() }
+            val fichier = File(dossier, "carnet-sante-${LocalDate.now()}.zip")
             ZipOutputStream(fichier.outputStream().buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry("donnees.json"))
                 zip.write(versJson(dao).toByteArray())
@@ -178,6 +238,7 @@ object Repo {
                     JSONObject()
                         .put("code", r.code).put("nom", r.nom)
                         .put("valeur", r.valeur).put("unite", r.unite)
+                        .put("operateur", r.operateur ?: JSONObject.NULL)
                         .put("min", r.refMin ?: JSONObject.NULL)
                         .put("max", r.refMax ?: JSONObject.NULL)
                 )
@@ -236,12 +297,21 @@ object Repo {
                 context.contentResolver.openInputStream(uri)?.use { flux ->
                     ZipInputStream(flux.buffered()).use { zip ->
                         var entree = zip.nextEntry
+                        var entrees = 0
                         while (entree != null) {
+                            entrees++
+                            if (entrees > ENTREES_MAX) {
+                                return@withContext ResultatImport(false, "Archive refusée : trop de fichiers.")
+                            }
                             when {
-                                entree.name == "donnees.json" -> trouve = zip.readBytes().decodeToString()
+                                entree.name == "donnees.json" ->
+                                    trouve = lireEntree(zip, TAILLE_JSON_MAX).decodeToString()
                                 entree.name.startsWith("pdfs/") && !entree.isDirectory -> {
-                                    val f = File(dossier, entree.name.removePrefix("pdfs/"))
-                                    if (!f.exists()) f.writeBytes(zip.readBytes())
+                                    val f = cheminPdf(dossier, entree.name)
+                                        ?: return@withContext ResultatImport(
+                                            false, "Archive refusée : nom de fichier PDF invalide."
+                                        )
+                                    if (!f.exists()) f.writeBytes(lireEntree(zip, TAILLE_PDF_MAX))
                                 }
                             }
                             zip.closeEntry()
@@ -254,13 +324,14 @@ object Repo {
 
             val racine = runCatching { JSONObject(json) }.getOrNull()
                 ?: return@withContext ResultatImport(false, "JSON illisible.")
-            val existants = dao.prelevementsOnce().map { it.sha256 }.toSet()
+            val existants = dao.prelevementsOnce().map { it.sha256 }.toMutableSet()
             val prelevements = racine.optJSONArray("prelevements") ?: JSONArray()
             var importes = 0
             var analyses = 0
             for (i in 0 until prelevements.length()) {
                 val p = prelevements.getJSONObject(i)
-                if (p.optString("sha256") in existants) continue
+                val empreinte = p.optString("sha256")
+                if (empreinte in existants) continue
                 val id = dao.insererPrelevement(
                     Prelevement(
                         date = p.optString("date"),
@@ -280,10 +351,12 @@ object Repo {
                         valeur = r.optDouble("valeur", 0.0),
                         unite = r.optString("unite"),
                         refMin = if (r.isNull("min")) null else r.optDouble("min"),
-                        refMax = if (r.isNull("max")) null else r.optDouble("max")
+                        refMax = if (r.isNull("max")) null else r.optDouble("max"),
+                        operateur = if (r.isNull("operateur")) null else r.optString("operateur").ifBlank { null }
                     )
                 }
                 dao.insererResultats(liste)
+                existants += empreinte
                 importes++; analyses += liste.size
             }
             val jours = racine.optJSONArray("jours") ?: JSONArray()

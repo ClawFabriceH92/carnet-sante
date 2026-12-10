@@ -6,8 +6,10 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.fabrice.carnetsante.cephalees.data.Addiction
 import com.fabrice.carnetsante.cephalees.data.Bilan
 import com.fabrice.carnetsante.cephalees.data.Crise
+import com.fabrice.carnetsante.cephalees.data.Rechute
 import com.fabrice.carnetsante.cephalees.data.Referentiels
 import com.fabrice.carnetsante.cephalees.util.Temps
 import org.json.JSONArray
@@ -30,7 +32,19 @@ object ExportManager {
     private val HEURE = DateTimeFormatter.ofPattern("HH:mm") as DateTimeFormatter
 
     private fun dossier(context: Context): File =
-        File(context.cacheDir, "exports").apply { mkdirs() }
+        File(context.cacheDir, "exports").apply {
+            mkdirs()
+            purger(this)
+        }
+
+    /** Le cache ne doit pas conserver indéfiniment l'historique complet en clair. */
+    private fun purger(dossier: File, garder: Int = 5) {
+        val fichiers = dossier.listFiles()
+            ?.filter { it.isFile }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        fichiers.drop(garder).forEach { it.delete() }
+    }
 
     private fun maintenant(): LocalDate = LocalDate.now()
 
@@ -56,38 +70,59 @@ object ExportManager {
             val debut = Instant.ofEpochMilli(c.debutLe).atZone(zone)
             val fin = c.finLe?.let { Instant.ofEpochMilli(it).atZone(zone) }
             val duree = Temps.dureeHeures(c.debutLe, c.finLe, System.currentTimeMillis())
-            lignes += listOf(
-                debut.toLocalDate().toString(),
-                debut.toLocalTime().format(HEURE),
-                fin?.toLocalDate()?.toString() ?: "",
-                fin?.toLocalTime()?.format(HEURE) ?: "",
-                duree.toString(),
-                if (Temps.depasseSoiree(c.debutLe, c.finLe, System.currentTimeMillis(), zone)) "oui" else "non",
-                c.niveau.toString(),
-                c.sommeil,
-                c.reveils.toString(),
-                c.declencheurs.replace(Crise.SEPARATEUR, " | "),
-                c.repas.replace(Crise.SEPARATEUR, " | "),
-                c.symptomes.replace(Crise.SEPARATEUR, " | "),
-                c.localisations.replace(Crise.SEPARATEUR, " | "),
-                c.medicament.orEmpty(),
-                c.efficacite.orEmpty(),
-                c.commentaire.replace("\n", " ").replace(";", ","),
-                c.efferalganPrises.toString(),
-                c.efferalganMg.toString(),
-                c.ibuprofenePrises.toString(),
-                c.ibuprofeneMg.toString(),
-            ).joinToString(";")
+            lignes += com.fabrice.carnetsante.util.Csv.ligne(
+                listOf(
+                    debut.toLocalDate().toString(),
+                    debut.toLocalTime().format(HEURE),
+                    fin?.toLocalDate()?.toString() ?: "",
+                    fin?.toLocalTime()?.format(HEURE) ?: "",
+                    duree.toString(),
+                    if (Temps.depasseSoiree(c.debutLe, c.finLe, System.currentTimeMillis(), zone)) "oui" else "non",
+                    c.niveau.toString(),
+                    c.sommeil,
+                    c.reveils.toString(),
+                    c.declencheurs.replace(Crise.SEPARATEUR, " | "),
+                    c.repas.replace(Crise.SEPARATEUR, " | "),
+                    c.symptomes.replace(Crise.SEPARATEUR, " | "),
+                    c.localisations.replace(Crise.SEPARATEUR, " | "),
+                    c.medicament.orEmpty(),
+                    c.efficacite.orEmpty(),
+                    c.commentaire,
+                    c.efferalganPrises.toString(),
+                    c.efferalganMg.toString(),
+                    c.ibuprofenePrises.toString(),
+                    c.ibuprofeneMg.toString(),
+                )
+            )
         }
         return lignes.joinToString("\r\n")
     }
 
     // --------------------------------------------------------------- JSON
 
-    fun json(context: Context, crises: List<Crise>): FichierExport {
+    /**
+     * Contenu d'une sauvegarde des maux de tête. [addictions] et [rechutes] valent
+     * null pour un fichier au format 1, qui n'en contenait pas : la restauration
+     * ne doit alors pas effacer les addictions déjà présentes.
+     */
+    data class SauvegardeCephalees(
+        val crises: List<Crise>,
+        val addictions: List<Addiction>? = null,
+        val rechutes: List<Rechute>? = null,
+        val format: Int = FORMAT_ACTUEL,
+    )
+
+    const val FORMAT_ACTUEL = 2
+
+    fun json(
+        context: Context,
+        crises: List<Crise>,
+        addictions: List<Addiction> = emptyList(),
+        rechutes: List<Rechute> = emptyList(),
+    ): FichierExport {
         val racine = JSONObject()
         racine.put("application", "suivi-maux-de-tete")
-        racine.put("format", 1)
+        racine.put("format", FORMAT_ACTUEL)
         racine.put("exporte_le", System.currentTimeMillis())
         racine.put("nombre", crises.size)
         val tableau = JSONArray()
@@ -114,16 +149,50 @@ object ExportManager {
             )
         }
         racine.put("crises", tableau)
+
+        // L'identifiant local est conservé : il sert à rattacher les rechutes à
+        // leur addiction au moment de la restauration.
+        val addictionsJson = JSONArray()
+        addictions.forEach { a ->
+            addictionsJson.put(
+                JSONObject()
+                    .put("id", a.id)
+                    .put("nom", a.nom)
+                    .put("ordre", a.ordre)
+                    .put("cree_le", a.creeLe),
+            )
+        }
+        racine.put("addictions", addictionsJson)
+
+        val rechutesJson = JSONArray()
+        rechutes.forEach { r ->
+            rechutesJson.put(
+                JSONObject()
+                    .put("addiction_id", r.addictionId)
+                    .put("horodatage", r.horodatage)
+                    .put("nombre", r.nombre)
+                    .put("note", r.note)
+                    .put("cree_le", r.creeLe),
+            )
+        }
+        racine.put("rechutes", rechutesJson)
+        racine.put("nombre_addictions", addictions.size)
+        racine.put("nombre_rechutes", rechutes.size)
+
         val fichier = File(dossier(context), "sauvegarde_maux-de-tete_${maintenant().format(HORODATAGE)}.json")
         fichier.writeText(racine.toString(2), Charsets.UTF_8)
-        return FichierExport(fichier.name, fichier, "${crises.size} crises")
+        return FichierExport(fichier.name, fichier, "${crises.size} crises, ${addictions.size} addiction(s)")
     }
 
     /** Relit un fichier de sauvegarde. Lève une exception explicite si le format ne tient pas. */
-    fun lireJson(texte: String): List<Crise> {
+    fun lireJson(texte: String): SauvegardeCephalees {
         val racine = JSONObject(texte)
         require(racine.optString("application") == "suivi-maux-de-tete") {
             "Ce fichier n'est pas une sauvegarde de l'app Maux de tête."
+        }
+        val format = racine.optInt("format", 1)
+        require(format <= FORMAT_ACTUEL) {
+            "Sauvegarde au format $format : cette version de l'app ne sait pas la relire."
         }
         val tableau = racine.getJSONArray("crises")
         val crises = mutableListOf<Crise>()
@@ -133,7 +202,8 @@ object ExportManager {
                 debutLe = o.getLong("debut_le"),
                 finLe = if (o.isNull("fin_le")) null else o.getLong("fin_le"),
                 niveau = o.optInt("niveau", 0).coerceIn(0, 10),
-                sommeil = o.optString("sommeil", Referentiels.SOMMEIL_MOYEN),
+                // Les sauvegardes historiques écrivaient « BON » / « MOYEN ».
+                sommeil = o.optString("sommeil", Referentiels.SOMMEIL_MOYEN).lowercase(),
                 reveils = o.optInt("reveils", 0),
                 declencheurs = o.optString("declencheurs", ""),
                 repas = o.optString("repas", ""),
@@ -149,7 +219,31 @@ object ExportManager {
                 ibuprofeneMg = o.optInt("ibuprofene_mg", Referentiels.IBUPROFENE_MG_DEFAUT),
             )
         }
-        return crises
+
+        val addictions = racine.optJSONArray("addictions")?.let { arr ->
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Addiction(
+                    id = o.optLong("id", 0),
+                    nom = o.optString("nom", "").trim(),
+                    ordre = o.optInt("ordre", i),
+                    creeLe = o.optLong("cree_le", System.currentTimeMillis()),
+                )
+            }.filter { it.nom.isNotBlank() }
+        }
+        val rechutes = racine.optJSONArray("rechutes")?.let { arr ->
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Rechute(
+                    addictionId = o.optLong("addiction_id", 0),
+                    horodatage = o.optLong("horodatage", System.currentTimeMillis()),
+                    nombre = o.optInt("nombre", 1).coerceIn(1, 999),
+                    note = o.optString("note", ""),
+                    creeLe = o.optLong("cree_le", System.currentTimeMillis()),
+                )
+            }
+        }
+        return SauvegardeCephalees(crises, addictions, rechutes, format)
     }
 
     // ---------------------------------------------------------------- PDF
@@ -186,7 +280,8 @@ object ExportManager {
             "Intensité moyenne (30 j) : ${arrondi(bilan.intensiteMoyenne)} / 10",
             "Durée moyenne (30 j) : ${arrondi(bilan.dureeMoyenneHeures)} h",
             "Jours sans douleur (30 j) : ${bilan.joursSansDouleur} sur 30",
-            "Crises ayant dépassé la soirée : ${bilan.crisesLongues}",
+            "Crises de ${Temps.DUREE_LONGUE} h ou plus : ${bilan.crisesLongues}",
+            "Crises ayant dépassé la soirée : ${bilan.soireesDepassees}",
             "Jours avec médicament ce mois : ${bilan.medicamentsJours} " +
                 "(seuil ${bilan.seuilMedicaments} j, ICHD-3)",
             "Prises ce mois : ${bilan.prisesMois} · dose cumulée ${bilan.mgMois} mg",
