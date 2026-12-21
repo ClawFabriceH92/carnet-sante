@@ -2,6 +2,8 @@ package com.fabrice.carnetsante.data
 
 import android.content.Context
 import android.net.Uri
+import com.fabrice.carnetsante.cephalees.data.AppDb
+import com.fabrice.carnetsante.cephalees.export.ExportManager
 import com.fabrice.carnetsante.pdf.PdfText
 import com.fabrice.carnetsante.pdf.ResultatParser
 import kotlinx.coroutines.Dispatchers
@@ -215,6 +217,21 @@ object Repo {
                 dossier.listFiles()?.forEach { pdf ->
                     zip.putNextEntry(ZipEntry("pdfs/${pdf.name}"))
                     pdf.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+
+                // Les maux de tête vivent dans leur propre base : sans cette entrée, la
+                // restauration d'une archive du carnet les oublierait.
+                if (context.getDatabasePath("maux-de-tete.db").exists()) {
+                    val cephalees = AppDb.get(context)
+                    zip.putNextEntry(ZipEntry("maux-de-tete.json"))
+                    zip.write(
+                        ExportManager.texteJson(
+                            cephalees.dao().toutesMaintenant(),
+                            cephalees.addictions().toutesMaintenant(),
+                            cephalees.addictions().rechutesMaintenant(),
+                        ).toByteArray(),
+                    )
                     zip.closeEntry()
                 }
             }

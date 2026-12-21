@@ -10,7 +10,7 @@
 | Usage | Tendances par marqueur, seuils du labo, alertes visuelles | Séries chronologiques, bande de norme, valeur hors norme en corail |
 | Périmètre v1 | Tout : PDF + Garmin + dentaire + IMC + export/import | Livré en 1.0.0 |
 | Sécurité | PIN 4 à 6 chiffres + empreinte facultative | PBKDF2-HMAC-SHA256, 120 000 itérations, sel aléatoire ; verrouillage à la mise en arrière-plan |
-| Export/import | ZIP (donnees.json + pdfs/ + analyses.csv) et CSV médecin | Import additif, dédoublonné par empreinte SHA-256 |
+| Export/import | ZIP (donnees.json + pdfs/ + analyses.csv + maux-de-tete.json) et CSV médecin | Import additif, dédoublonné par empreinte SHA-256 ; les maux de tête (crises, addictions, rechutes) sont dans l'archive depuis la 1.4.4 |
 | Maux de tête | Module de l'app « Suivi des maux de tête » v1.2.0 fusionné | Base séparée `maux-de-tete.db`, écrans Saisir/Historique/Stats/Addictions/Export sous l'onglet Suivi ; restauration JSON pour reprendre les données de l'ancienne app |
 | Mise à jour | Mécanisme repris de Notes de frais | release `latest` + `version.json`, téléchargement Wi-Fi, installation via FileProvider |
 

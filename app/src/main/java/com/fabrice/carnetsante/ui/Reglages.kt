@@ -79,6 +79,16 @@ fun ReglagesScreen(vm: AppViewModel) {
                         .onSuccess { aRestaurer = it }
                         .onFailure { vm.message = "Sauvegarde illisible : ${it.message}" }
                 }
+                is Sauvegarde.Type.Complete -> {
+                    // Archive complète : les analyses s'ajoutent (dédoublonnées), les maux de
+                    // tête passent par la confirmation de remplacement de l'historique.
+                    if (type.analyses) vm.importerArchive(uri)
+                    type.cephalees?.let { json ->
+                        runCatching { ExportManager.lireJson(json) }
+                            .onSuccess { aRestaurer = it }
+                            .onFailure { vm.message = "Sauvegarde des maux de tête illisible : ${it.message}" }
+                    }
+                }
                 Sauvegarde.Type.Inconnu -> vm.message =
                     "Fichier non reconnu : ni une sauvegarde d'analyses, ni une sauvegarde des maux de tête."
             }

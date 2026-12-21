@@ -6,7 +6,8 @@ Application Android personnelle qui rassemble, sur le téléphone uniquement :
 - les données Garmin lues via Health Connect (pas, sommeil, FC, poids, masse grasse) ;
 - les tendances par marqueur, les écarts à la norme du laboratoire et un IMC calculé ;
 - le suivi dentaire (schéma FDI, actes, prochain contrôle) ;
-- une sauvegarde exportable/importable (ZIP : JSON + PDF + CSV) et un CSV pour le médecin.
+- une sauvegarde exportable/importable (ZIP : JSON + PDF + CSV, avec les maux de tête
+  inclus depuis la 1.4.4) et un CSV pour le médecin.
 
 Verrouillage par code PIN ou empreinte, mise à jour automatique depuis les releases GitHub.
 

@@ -60,4 +60,60 @@ class SauvegardeTest {
         val json = cephalJson.replace("\"format\":1", "\"format\":3")
         com.fabrice.carnetsante.cephalees.export.ExportManager.lireJson(json)
     }
+
+    private fun zip(vararg entrees: Pair<String, String>): ByteArray {
+        val sortie = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(sortie).use { z ->
+            entrees.forEach { (nom, texte) ->
+                z.putNextEntry(java.util.zip.ZipEntry(nom))
+                z.write(texte.toByteArray())
+                z.closeEntry()
+            }
+        }
+        return sortie.toByteArray()
+    }
+
+    @Test
+    fun classe_une_archive_complete_avec_analyses_et_maux_de_tete() {
+        val type = Sauvegarde.classerOctets(
+            zip("donnees.json" to analysesJson, "maux-de-tete.json" to cephalJson),
+        )
+        assertTrue(type is Sauvegarde.Type.Complete)
+        type as Sauvegarde.Type.Complete
+        assertTrue(type.analyses)
+        assertTrue(type.cephalees!!.contains("\"crises\""))
+    }
+
+    @Test
+    fun classe_une_archive_avec_analyses_seules() {
+        val type = Sauvegarde.classerOctets(zip("donnees.json" to analysesJson))
+        assertTrue(type is Sauvegarde.Type.Analyses)
+    }
+
+    @Test
+    fun classe_une_archive_avec_maux_de_tete_seuls() {
+        val type = Sauvegarde.classerOctets(zip("maux-de-tete.json" to cephalJson))
+        assertTrue(type is Sauvegarde.Type.Cephalees)
+    }
+
+    @Test
+    fun texte_json_du_carnet_se_relit_dans_le_module_cephalees() {
+        val crises = listOf(
+            com.fabrice.carnetsante.cephalees.data.Crise(
+                debutLe = 1762000000000,
+                finLe = 1762010000000,
+                niveau = 6,
+                sommeil = "moyen",
+                commentaire = "test",
+            ),
+        )
+        val addictions = listOf(com.fabrice.carnetsante.cephalees.data.Addiction(id = 3, nom = "Alcool"))
+        val texte = com.fabrice.carnetsante.cephalees.export.ExportManager.texteJson(crises, addictions)
+        val relu = com.fabrice.carnetsante.cephalees.export.ExportManager.lireJson(texte)
+        assertEquals(1, relu.crises.size)
+        assertEquals(6, relu.crises[0].niveau)
+        assertEquals("test", relu.crises[0].commentaire)
+        assertEquals(1, relu.addictions!!.size)
+        assertEquals("Alcool", relu.addictions!![0].nom)
+    }
 }

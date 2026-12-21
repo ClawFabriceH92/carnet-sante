@@ -120,6 +120,17 @@ object ExportManager {
         addictions: List<Addiction> = emptyList(),
         rechutes: List<Rechute> = emptyList(),
     ): FichierExport {
+        val fichier = File(dossier(context), "sauvegarde_maux-de-tete_${maintenant().format(HORODATAGE)}.json")
+        fichier.writeText(texteJson(crises, addictions, rechutes), Charsets.UTF_8)
+        return FichierExport(fichier.name, fichier, "${crises.size} crises, ${addictions.size} addiction(s)")
+    }
+
+    /** Même contenu que [json], sans fichier : sert à l'embarquer dans la sauvegarde complète du carnet. */
+    fun texteJson(
+        crises: List<Crise>,
+        addictions: List<Addiction> = emptyList(),
+        rechutes: List<Rechute> = emptyList(),
+    ): String {
         val racine = JSONObject()
         racine.put("application", "suivi-maux-de-tete")
         racine.put("format", FORMAT_ACTUEL)
@@ -179,9 +190,7 @@ object ExportManager {
         racine.put("nombre_addictions", addictions.size)
         racine.put("nombre_rechutes", rechutes.size)
 
-        val fichier = File(dossier(context), "sauvegarde_maux-de-tete_${maintenant().format(HORODATAGE)}.json")
-        fichier.writeText(racine.toString(2), Charsets.UTF_8)
-        return FichierExport(fichier.name, fichier, "${crises.size} crises, ${addictions.size} addiction(s)")
+        return racine.toString(2)
     }
 
     /** Relit un fichier de sauvegarde. Lève une exception explicite si le format ne tient pas. */
